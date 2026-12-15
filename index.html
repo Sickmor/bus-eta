@@ -36,19 +36,23 @@
 
   <section id="routeSec" hidden>
     <div id="best"></div>
-    <div id="saveRow" class="row chips small-gap" hidden>
-      <span class="muted small">設為：</span>
-      <button type="button" class="chip" data-save="home">屋企</button>
-      <button type="button" class="chip" data-save="work">公司</button>
-    </div>
-    <h2 class="h2" id="altTitle" hidden>其他選擇</h2>
-    <div id="alts" class="list"></div>
   </section>
 
   <section id="mapSec" hidden>
     <h2 class="h2" id="mapTitle"></h2>
     <div id="map" role="img" aria-label="你同車站嘅位置地圖"></div>
     <div id="goWrap"></div>
+  </section>
+
+  <section id="altSec" hidden>
+    <h2 class="h2" id="altTitle" hidden>其他選擇</h2>
+    <div id="alts" class="list"></div>
+    <div id="saveRow" class="row chips small-gap save">
+      <span class="muted small">將呢個目的地設為：</span>
+      <button type="button" class="chip sm" data-save="home">屋企</button>
+      <button type="button" class="chip sm" data-save="work">公司</button>
+      <span class="muted small hint">私密瀏覽模式熄咗網頁就會忘記</span>
+    </div>
   </section>
 
   <section>

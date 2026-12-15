@@ -60,3 +60,9 @@ button.card.sel{border-color:#BA7517}
 .steps li>b.x{background:#FAC775;color:#111315}
 .go2{background:#1C1F22;color:#FAC775;border:1px solid #BA7517;font-size:15px}
 .go2:active{background:#26292D}
+.leave{display:flex;align-items:baseline;gap:10px;font-size:18px;font-weight:700;color:#FAC775}
+.leave span{font-size:14px;font-weight:500;color:#B4B2A9}
+.leave.now{color:#111315;background:#FAC775;border-radius:10px;padding:6px 12px;align-self:flex-start}
+.chip.sm{height:34px;padding:0 12px;font-size:13px}
+.save{margin-top:12px}.save .hint{width:100%;font-size:12px}
+.more{width:100%;min-height:44px;border-radius:14px;border:1px dashed #3A3E42;background:transparent;color:#B4B2A9;font-size:14px;font-family:inherit;cursor:pointer}
