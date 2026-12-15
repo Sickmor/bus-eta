@@ -47,3 +47,10 @@ a.card:active{background:#26292D}
 .go{margin-top:10px;display:flex;align-items:center;gap:8px;min-height:52px;padding:0 16px;border-radius:14px;background:#FAC775;color:#111315;font-size:17px;font-weight:700;text-decoration:none}
 .go span{margin-left:auto;font-size:14px;font-weight:500}
 .go:active{background:#EF9F27}
+button.card{width:100%;border:1px solid transparent;color:inherit;font-family:inherit;text-align:left;cursor:pointer}
+button.card.sel{border-color:#BA7517}
+#map{height:220px;border-radius:14px;overflow:hidden;background:#1C1F22;z-index:0}
+.pin{background:#FAC775;color:#111315;font-weight:700;font-size:13px;border-radius:8px;text-align:center;line-height:28px;box-shadow:0 0 0 2px #111315}
+.tip{background:#378ADD;color:#fff;border:0;font-weight:700;box-shadow:none}.tip:before{display:none}
+.leaflet-container{font-family:inherit}
+.leaflet-control-attribution{font-size:11px}

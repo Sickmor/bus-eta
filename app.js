@@ -155,14 +155,16 @@ async function refreshNear() {
     if (p.co === 'MTR') {
       const byDest = new Map();
       for (const e of it.etas) if (!byDest.has(e.dest)) byDest.set(e.dest, e);
-      for (const e of byDest.values()) rows.push({ p, st, m: it.m, e, dest: mtrName(e.dest), all: it.etas.filter((x) => x.dest === e.dest) });
-    } else rows.push({ p, st, m: it.m, dest: p.d, all: it.etas });
+      for (const e of byDest.values()) rows.push({ p, st, si: p.s[it.pos], m: it.m, e, dest: mtrName(e.dest), all: it.etas.filter((x) => x.dest === e.dest) });
+    } else rows.push({ p, st, si: p.s[it.pos], m: it.m, dest: p.d, all: it.etas });
   }
   nearRows = rows;
 }
 
 /* ---------- 顯示 ---------- */
-const walkUrl = (st) => `https://www.google.com/maps/dir/?api=1&destination=${st[0]},${st[1]}&travelmode=walking`;
+// 港鐵站用站名，等 Google Maps 自己搵入口；巴士小巴站用政府提供嘅位置
+const walkUrl = (st) => `https://www.google.com/maps/dir/?api=1&destination=${st[3] === 'MTR' ? encodeURIComponent('港鐵' + st[2]) : `${st[0]},${st[1]}`}&travelmode=walking`;
+let picked = null, autoTarget = null;
 function setHTML(el, html) { if (el._h !== html) { el._h = html; el.innerHTML = html; } }
 const upcoming = (arr, from) => (arr || []).filter((e) => e.t >= from - 20000).sort((a, b) => a.t - b.t);
 const mins = (ms) => Math.max(0, Math.floor(ms / 60000));
@@ -182,9 +184,10 @@ function renderNear(now) {
   const rows = nearRows.map((r) => ({ ...r, nx: upcoming(r.all, now)[0] }))
     .filter((r) => r.nx).sort((a, b) => a.nx.t - b.nx.t).slice(0, 15);
   if (!rows.length) { setHTML(box, `<div class="empty">${busy ? '載入中…' : '附近搵唔到車站或者暫時冇班次'}</div>`); return; }
-  setHTML(box, rows.map((r) => `<a class="card" href="${walkUrl(r.st)}" target="_blank" rel="noopener" aria-label="步行導航去 ${esc(r.st[2])}">${routeCell(r.p)}
-    <div class="mid"><div class="a">往 ${esc(r.dest)}</div><div class="b">${esc(r.st[2])} · ${Math.round(r.m)} 米 · 撳我帶路</div></div>
-    ${etaCell(r.nx, now)}</a>`).join(''));
+  if (!picked && !dest) autoTarget = { s: rows[0].si, label: `${CO[rows[0].p.co][0]} ${rows[0].p.r}` };
+  setHTML(box, rows.map((r) => `<button type="button" class="card${picked && picked.s === r.si && picked.label === CO[r.p.co][0] + ' ' + r.p.r ? ' sel' : ''}" data-s="${r.si}" data-l="${esc(CO[r.p.co][0] + ' ' + r.p.r)}">${routeCell(r.p)}
+    <div class="mid"><div class="a">往 ${esc(r.dest)}</div><div class="b">${esc(r.st[2])} · ${Math.round(r.m)} 米</div></div>
+    ${etaCell(r.nx, now)}</button>`).join(''));
 }
 function evalCand(c, now) {
   const arrive = now + c.wO * 60000;
@@ -194,7 +197,7 @@ function evalCand(c, now) {
   return { c, e, wait, ride: c.ride, total: c.wO + wait + c.ride + c.wD };
 }
 function renderRoutes(now) {
-  const clearGo = () => setHTML($('goWrap'), '');
+  const clearGo = () => { autoTarget = null; };
   if (!dest) { $('routeSec').hidden = true; return; }
   $('routeSec').hidden = false; $('saveRow').hidden = false;
   const best = $('best'), alts = $('alts');
@@ -219,13 +222,13 @@ function renderRoutes(now) {
     <div class="bar">${legs.map((l) => `<div style="flex:${Math.max(l[1], 0.3)};background:${l[0] === '等車' ? l[3] : l[0] === '搭車' ? '#85B7EB' : '#5F5E5A'}"></div>`).join('')}</div>
     <div class="legs">${legs.map((l) => `<div><span class="l">${l[0]}</span><span class="n" style="color:${l[3]}">${Math.round(l[1])}<small> 分</small></span><span class="x" style="color:${l[3]}">${esc(l[2])}</span></div>`).join('')}</div>
     ${walkNote}</div>`);
-  setHTML($('goWrap'), `<a class="go" href="${walkUrl(from)}" target="_blank" rel="noopener">      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l7 19-7-4-7 4z"/></svg>      帶我去 ${esc(from[2])}<span>${Math.round(dist(origin.lat, origin.lng, from[0], from[1]))} 米</span></a>`);
+  autoTarget = { s: p.s[b.c.a], label: `${CO[p.co][0]} ${p.r}` };
   const rest = ok.slice(1, 4);
   $('altTitle').hidden = !rest.length;
   setHTML(alts, rest.map((x) => { const q = D.pats[x.c.pi], f = D.stops[q.s[x.c.a]];
-    return `<a class="card" href="${walkUrl(f)}" target="_blank" rel="noopener" aria-label="步行導航去 ${esc(f[2])}">${routeCell(q)}<div class="mid"><div class="a">${esc(f[2])} 上車</div>
+    return `<button type="button" class="card${picked && picked.s === q.s[x.c.a] ? ' sel' : ''}" data-s="${q.s[x.c.a]}" data-l="${esc(CO[q.co][0] + ' ' + q.r)}">${routeCell(q)}<div class="mid"><div class="a">${esc(f[2])} 上車</div>
     <div class="b"><span class="${x.e.live ? 'live' : 'sched'}">等 ${Math.round(x.wait)} 分 · ${x.e.live ? '實時' : '時間表'}</span> · 行 ${Math.round(x.c.wO + x.c.wD)} 分</div></div>
-    <div class="eta"><b>${Math.ceil(x.total)}<small> 分</small></b></div></a>`; }).join(''));
+    <div class="eta"><b>${Math.ceil(x.total)}<small> 分</small></b></div></button>`; }).join(''));
 }
 function renderStatus(now) {
   if (!origin) return;
@@ -235,7 +238,54 @@ function renderStatus(now) {
   $('status').textContent = `${where}${dest ? ' · 直達路線' : ''}${ago !== null ? ` · ${ago} 秒前更新` : ''}`;
   $('stale').hidden = !(lastOk && now - lastOk > STALE_MS);
 }
-function render() { const now = Date.now(); renderStatus(now); renderNear(now); renderRoutes(now); }
+/* ---------- 車站位置地圖 ---------- */
+let map = null, mapKey = '', layers = [];
+function initMap() {
+  if (map || !window.L) return;
+  map = L.map('map', { zoomControl: false, tap: false });
+  const lands = 'https://mapapi.hkmapservice.gov.hk/gs/api/v1.0.0/xyz';
+  let ok = 0, bad = 0, switched = false;
+  const base = L.tileLayer(`${lands}/basemap/WGS84/{z}/{x}/{y}.png`, { maxZoom: 20, minZoom: 10,
+    attribution: '<a href="https://api.portal.hkmapservice.gov.hk/disclaimer" target="_blank" rel="noopener">© 地圖由地政總署提供</a> <img src="https://api.hkmapservice.gov.hk/mapapi/landsdlogo.jpg" alt="地政總署" style="height:18px;width:18px;vertical-align:middle" onerror="this.remove()">' }).addTo(map);
+  const label = L.tileLayer(`${lands}/label/hk/tc/WGS84/{z}/{x}/{y}.png`, { maxZoom: 20, minZoom: 10 }).addTo(map);
+  base.on('tileload', () => ok++);
+  base.on('tileerror', () => {
+    if (++bad > 4 && !ok && !switched) {  // 政府地圖連唔到就改用 OpenStreetMap
+      switched = true; map.removeLayer(base); map.removeLayer(label);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+    }
+  });
+}
+function renderMap() {
+  const t = picked || autoTarget, sec = $('mapSec');
+  if (!t || !origin || !D.stops[t.s]) { sec.hidden = true; return; }
+  sec.hidden = false;
+  const st = D.stops[t.s], m = dist(origin.lat, origin.lng, st[0], st[1]);
+  $('mapTitle').textContent = `${t.label} 上車站：${st[2]} · ${Math.round(m)} 米 · 行大約 ${Math.max(1, Math.round(walkMin(m)))} 分鐘`;
+  setHTML($('goWrap'), `<a class="go" href="${walkUrl(st)}" target="_blank" rel="noopener">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l7 19-7-4-7 4z"/></svg>
+    用 Google Maps 帶我去<span>${esc(st[2])}</span></a>`);
+  initMap(); if (!map) return;
+  const key = `${t.s}|${origin.lat.toFixed(4)}|${origin.lng.toFixed(4)}`;
+  if (key === mapKey) return;
+  mapKey = key; layers.forEach((l) => map.removeLayer(l));
+  const me = [origin.lat, origin.lng], to = [st[0], st[1]];
+  layers = [
+    L.polyline([me, to], { color: '#FAC775', weight: 3, dashArray: '6 8' }).addTo(map),
+    L.circleMarker(me, { radius: 9, color: '#FFFFFF', weight: 3, fillColor: '#378ADD', fillOpacity: 1 }).addTo(map).bindTooltip('你', { permanent: true, direction: 'left', className: 'tip' }),
+    L.marker(to, { icon: L.divIcon({ className: '', html: '<div class="pin">上車</div>', iconSize: [44, 28], iconAnchor: [22, 28] }) }).addTo(map),
+  ];
+  map.invalidateSize();
+  map.fitBounds(L.latLngBounds([me, to]), { padding: [40, 40], maxZoom: 18 });
+}
+function pickFrom(ev) {
+  const b = ev.target.closest('[data-s]'); if (!b) return;
+  picked = { s: +b.dataset.s, label: b.dataset.l };
+  render(); $('mapSec').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+$('near').addEventListener('click', pickFrom);
+$('alts').addEventListener('click', pickFrom);
+function render() { const now = Date.now(); renderStatus(now); renderRoutes(now); renderNear(now); renderMap(); }
 
 /* ---------- 更新循環 ---------- */
 async function refresh() {
@@ -323,10 +373,10 @@ $('results').onclick = (ev) => {
   setDest(found[+b.dataset.i]);
 };
 function setDest(x) {
-  dest = x; $('dest').value = x.name; $('results').hidden = true; $('clearDest').hidden = false;
+  dest = x; picked = null; $('dest').value = x.name; $('results').hidden = true; $('clearDest').hidden = false;
   cands = []; markChips(); render(); refresh();
 }
-$('clearDest').onclick = () => { dest = null; cands = []; $('dest').value = ''; $('clearDest').hidden = true; markChips(); render(); };
+$('clearDest').onclick = () => { dest = null; picked = null; autoTarget = null; cands = []; $('dest').value = ''; $('clearDest').hidden = true; markChips(); render(); };
 
 /* ---------- 常去地點（只存喺呢部手機） ---------- */
 const places = () => { try { return JSON.parse(localStorage.getItem('places') || '{}'); } catch { return {}; } };

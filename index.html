@@ -11,6 +11,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="lib/leaflet.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -35,7 +36,6 @@
 
   <section id="routeSec" hidden>
     <div id="best"></div>
-    <div id="goWrap"></div>
     <div id="saveRow" class="row chips small-gap" hidden>
       <span class="muted small">設為：</span>
       <button type="button" class="chip" data-save="home">屋企</button>
@@ -45,8 +45,14 @@
     <div id="alts" class="list"></div>
   </section>
 
+  <section id="mapSec" hidden>
+    <h2 class="h2" id="mapTitle"></h2>
+    <div id="map" role="img" aria-label="你同車站嘅位置地圖"></div>
+    <div id="goWrap"></div>
+  </section>
+
   <section>
-    <h2 class="h2">附近最快到嘅車</h2>
+    <h2 class="h2">附近最快到嘅車 <span class="muted small">（撳一行睇車站位置）</span></h2>
     <div id="near" class="list"><div class="empty">等緊定位…</div></div>
   </section>
 
@@ -57,6 +63,7 @@
     <p class="muted small">數據來源：DATA.GOV.HK（九巴、城巴、專線小巴、新大嶼山巴士、港鐵）。搭車時間為估算，實際以現場為準。</p>
   </footer>
 </div>
+<script src="lib/leaflet.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
