@@ -284,12 +284,12 @@ function leaveHTML(b, now) {   // 車到站時間減行路時間 = 最遲出門�
   if (left < 1) return `<div class="leave now">${manualOrigin ? '而家就要由起點出發' : '而家就要出門'}</div>`;
   return `<div class="leave">${hhmm(leave)} 前出門<span>仲有 ${Math.floor(left)} 分鐘</span></div>`;
 }
-function bestDirectHTML(b, now, walkNote) {
+function bestDirectHTML(b, now, walkNote, tag) {
   const p = D.pats[b.c.pi], from = D.stops[p.s[b.c.a]], to = D.stops[p.s[b.c.b]];
   const legs = [['行路', b.c.wO, '去' + from[2].slice(0, 6), '#D3D1C7'], ['等車', b.wait, stateTxt(b.e), b.e.live ? '#FAC775' : '#888780'],
     ['搭車', b.c.ride, '估算', '#85B7EB'], ['行路', b.c.wD, '去目的地', '#D3D1C7']];
   return `<div class="best">
-    <div class="tag">最快 · 推薦 · 直達</div>
+    ${tag || '<div class="tag">最快 · 推薦 · 直達</div>'}
     <div><h1>${Math.ceil(b.total)}<small> 分鐘</small><span class="arr">約 ${hhmm(now + b.total * 60000)} 到達</span></h1></div>
     ${leaveHTML(b, now)}
     <div><div class="line">${coSpan(p)} <span class="dir">（${esc(p.co === 'MTR' && b.e.dest ? mtrName(b.e.dest) : p.d)}方向）</span></div>
@@ -299,7 +299,7 @@ function bestDirectHTML(b, now, walkNote) {
     <div class="legs">${legs.map((l) => `<div><span class="l">${l[0]}</span><span class="n" style="color:${l[3]}">${Math.round(l[1])}<small> 分</small></span><span class="x" style="color:${l[3]}">${esc(l[2])}</span></div>`).join('')}</div>
     ${walkNote}</div>`;
 }
-function bestXferHTML(b, now, walkNote) {
+function bestXferHTML(b, now, walkNote, tag) {
   const c = b.c, p = D.pats[c.pi], q = D.pats[c.pi2];
   const s0 = D.stops[p.s[c.a]], s1 = D.stops[p.s[c.b]], s2 = D.stops[q.s[c.a2]], s3 = D.stops[q.s[c.b2]];
   const m12 = Math.round(dist(s1[0], s1[1], s2[0], s2[1]));
@@ -307,7 +307,7 @@ function bestXferHTML(b, now, walkNote) {
   const segs = [[c.wO, '#5F5E5A'], [b.wait, b.e.live ? '#FAC775' : '#888780'], [c.rideA, '#85B7EB'], [c.wT + XFER_BUF + b.wait2, '#5F5E5A'], [c.ride2, '#85B7EB'], [c.wD, '#5F5E5A']];
   const step = (n, title, sub, cls = '') => `<li><b class="${cls}">${n}</b><div><div>${title}</div><div class="muted small">${sub}</div></div></li>`;
   return `<div class="best">
-    <div class="tag">最快 · 推薦 · 轉車 1 次</div>
+    ${tag || '<div class="tag">最快 · 推薦 · 轉車 1 次</div>'}
     <div><h1>${Math.ceil(b.total)}<small> 分鐘</small><span class="arr">約 ${hhmm(now + b.total * 60000)} 到達</span></h1></div>
     ${leaveHTML(b, now)}
     <div class="line">${coSpan(p)} <span class="muted">→</span> ${coSpan(q)}</div>
@@ -322,8 +322,8 @@ function bestXferHTML(b, now, walkNote) {
     ${walkNote}</div>`;
 }
 function renderRoutes(now) {
-  const clearGo = () => { autoTarget = null; xferTarget = null; };
-  if (!dest) { $('routeSec').hidden = true; $('altSec').hidden = true; xferTarget = null; return; }
+  const clearGo = () => { autoTarget = null; xferTarget = null; curRoute = null; };
+  if (!dest) { $('routeSec').hidden = true; $('altSec').hidden = true; xferTarget = null; curRoute = null; return; }
   $('routeSec').hidden = false; $('altSec').hidden = false;
   const best = $('best'), alts = $('alts');
   if (!origin) { setHTML(best, `<div class="empty">等緊定位，定位之後會計路線</div>`); setHTML(alts, ''); clearGo(); return; }
@@ -335,23 +335,40 @@ function renderRoutes(now) {
   const XFER_PENALTY = 5, score = (x) => x.total + (x.c.x ? XFER_PENALTY : 0);
   const ok = cands.map((c) => evalCand(c, now)).filter((x) => x.total < Infinity).sort((a, b) => score(a) - score(b))
     .filter((x) => { const p = D.pats[x.c.pi], k = x.c.x ? `${p.co}${p.r}>${D.pats[x.c.pi2].co}${D.pats[x.c.pi2].r}` : `${p.co}${p.r}`; if (seen.has(k)) return false; seen.add(k); return true; });
-  if (!ok.length) { setHTML(best, `<div class="empty">相關路線暫時冇班次資料，請稍後再試</div>`); setHTML(alts, ''); clearGo(); return; }
-  const b = ok[0], p = D.pats[b.c.pi];
+  if (!ok.length) { curRoute = null; setHTML(best, `<div class="empty">相關路線暫時冇班次資料，請稍後再試</div>`); setHTML(alts, ''); clearGo(); return; }
+  // A：用戶揀咗其他選擇，就顯示嗰條；揀咗嗰條消失咗就返去推薦
+  let b = chosenKey && ok.find((x) => ckey(x.c) === chosenKey);
+  const isChosen = !!b && b !== ok[0];
+  if (!b) { chosenKey = null; b = ok[0]; }
+  curRoute = b;
+  const p = D.pats[b.c.pi];
   const walkNote = directWalk < b.total ? `<div class="muted small">提提你：直接行路大約 ${Math.ceil(directWalk)} 分鐘，可能仲快</div>` : '';
-  setHTML(best, b.c.x ? bestXferHTML(b, now, walkNote) : bestDirectHTML(b, now, walkNote));
+  const tag = isChosen ? `<div class="tagrow"><span class="tag">你揀咗嘅路線${b.c.x ? ' · 轉車 1 次' : ' · 直達'}</span><button type="button" class="back" data-back="1">← 返去推薦（${Math.ceil(ok[0].total)} 分）</button></div>` : '';
+  setHTML(best, b.c.x ? bestXferHTML(b, now, walkNote, tag) : bestDirectHTML(b, now, walkNote, tag));
   autoTarget = { s: p.s[b.c.a], label: `${CO[p.co][0]} ${p.r}` };
   xferTarget = b.c.x ? { s: D.pats[b.c.pi2].s[b.c.a2], label: `${CO[D.pats[b.c.pi2].co][0]} ${D.pats[b.c.pi2].r}` } : null;
-  const rest = ok.slice(1, 4);
+  const rest = ok.filter((x) => x !== b).slice(0, 4);
   $('altTitle').hidden = !rest.length;
+  $('altTitle').textContent = isChosen ? '其他選擇（包括推薦路線）' : '其他選擇 · 撳一條睇詳細';
   setHTML(alts, rest.map((x) => {
-    const q = D.pats[x.c.pi], f = D.stops[q.s[x.c.a]], lab = CO[q.co][0] + ' ' + q.r;
-    const sel = picked && picked.s === q.s[x.c.a] && picked.label === lab ? ' sel' : '';
+    const q = D.pats[x.c.pi], f = D.stops[q.s[x.c.a]], isBest = x === ok[0];
+    const last = x.c.x ? D.stops[D.pats[x.c.pi2].s[x.c.b2]] : D.stops[q.s[x.c.b]];
     const rc = x.c.x ? `<div class="rt"><b style="font-size:16px">${esc(q.r)}<br>→${esc(D.pats[x.c.pi2].r)}</b><span style="color:#FAC775">轉車</span></div>` : routeCell(q);
-    return `<button type="button" class="card${sel}" data-s="${q.s[x.c.a]}" data-l="${esc(lab)}">${rc}<div class="mid"><div class="a">${esc(f[2])} 上車</div>
-    <div class="b"><span class="${x.e.live ? 'live' : 'sched'}">等 ${Math.round(x.wait)} 分 · ${stateTxt(x.e)}</span>${x.c.x ? ` · 喺${esc(D.stops[q.s[x.c.b]][2])}轉` : ` · 行 ${Math.round(x.c.wO + x.c.wD)} 分`}</div></div>
+    const route = x.c.x ? `喺 ${esc(D.stops[q.s[x.c.b]][2])} 轉車，喺 <b>${esc(last[2])}</b> 落車` : `喺 <b>${esc(last[2])}</b> 落車`;
+    return `<button type="button" class="card" data-key="${ckey(x.c)}">${rc}<div class="mid"><div class="a">${isBest ? '<span class="tag">推薦</span> ' : ''}${esc(f[2])} 上車</div>
+    <div class="a2">${route}</div>
+    <div class="b"><span class="${x.e.live ? 'live' : 'sched'}">等 ${Math.round(x.wait)} 分 · ${stateTxt(x.e)}</span> · 行 ${Math.round(x.c.wO + x.c.wD)} 分</div></div>
     <div class="eta"><b>${Math.ceil(x.total)}<small> 分</small></b></div></button>`;
   }).join(''));
 }
+const ckey = (c) => c.x ? `x|${c.pi}|${c.a}|${c.b}|${c.pi2}|${c.a2}|${c.b2}` : `d|${c.pi}|${c.a}|${c.b}`;
+let chosenKey = null, curRoute = null;
+$('alts').addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-key]'); if (!b) return;
+  chosenKey = b.dataset.key; picked = null; render();
+  $('routeSec').scrollIntoView({ behavior: 'smooth', block: 'start' });
+});
+$('best').addEventListener('click', (ev) => { if (ev.target.closest('[data-back]')) { chosenKey = null; picked = null; render(); } });
 
 function renderStatus(now) {
   if (!origin) return;
@@ -380,27 +397,68 @@ function initMap() {
     }
   });
 }
+const NAV_ICON = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l7 19-7-4-7 4z"/></svg>';
+// Google Maps 步行導航：to 可以係車站（港鐵用站名）或者 {lat,lng}；from 冇就用手機位置
+function navUrl(to, from) {
+  const d = Array.isArray(to) ? (to[3] === 'MTR' ? encodeURIComponent('港鐵' + to[2]) : `${to[0]},${to[1]}`) : `${to.lat},${to.lng}`;
+  const o = from ? (Array.isArray(from) ? `${from[0]},${from[1]}` : `${from.lat},${from.lng}`) : '';
+  return `https://www.google.com/maps/dir/?api=1${o ? `&origin=${o}` : ''}&destination=${d}&travelmode=walking`;
+}
+const pinIcon = (txt, cls = '') => L.divIcon({ className: '', html: `<div class="pin ${cls}">${txt}</div>`, iconSize: [52, 28], iconAnchor: [26, 28] });
 function renderMap() {
-  const t = picked || autoTarget, sec = $('mapSec');
-  if (!t || !origin || !D.stops[t.s]) { sec.hidden = true; return; }
+  const sec = $('mapSec');
+  if (!origin) { sec.hidden = true; return; }
+  if (!picked && curRoute && dest) return renderRouteMap(curRoute);
+  const t = picked || autoTarget;
+  if (!t || !D.stops[t.s]) { sec.hidden = true; return; }
   sec.hidden = false;
   const st = D.stops[t.s], m = dist(origin.lat, origin.lng, st[0], st[1]);
   $('mapTitle').textContent = `${t.label} 上車站：${st[2]} · ${Math.round(m)} 米 · 行大約 ${Math.max(1, Math.round(walkMin(m)))} 分鐘`;
-  setHTML($('goWrap'), `<a class="go" href="${walkUrl(st, manualOrigin)}" target="_blank" rel="noopener">
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l7 19-7-4-7 4z"/></svg>
-    用 Google Maps 帶我去<span>${esc(st[2])}</span></a>${!picked && xferTarget ? `<a class="go go2" href="${walkUrl(D.stops[xferTarget.s])}" target="_blank" rel="noopener">搭完第一程，帶我去轉車站<span>${esc(D.stops[xferTarget.s][2])}</span></a>` : ''}`);
+  setHTML($('goWrap'), `<a class="go" href="${navUrl(st, manualOrigin)}" target="_blank" rel="noopener">${NAV_ICON} 用 Google Maps 帶我去<span>${esc(st[2])}</span></a>`);
   initMap(); if (!map) return;
-  const key = `${t.s}|${origin.lat.toFixed(4)}|${origin.lng.toFixed(4)}`;
+  const key = `s|${t.s}|${origin.lat.toFixed(4)}|${origin.lng.toFixed(4)}`;
   if (key === mapKey) return;
   mapKey = key; layers.forEach((l) => map.removeLayer(l));
   const me = [origin.lat, origin.lng], to = [st[0], st[1]];
   layers = [
     L.polyline([me, to], { color: '#FAC775', weight: 3, dashArray: '6 8' }).addTo(map),
     L.circleMarker(me, { radius: 9, color: '#FFFFFF', weight: 3, fillColor: '#378ADD', fillOpacity: 1 }).addTo(map).bindTooltip(manualOrigin ? '起點' : '你', { permanent: true, direction: 'left', className: 'tip' }),
-    L.marker(to, { icon: L.divIcon({ className: '', html: '<div class="pin">上車</div>', iconSize: [44, 28], iconAnchor: [22, 28] }) }).addTo(map),
+    L.marker(to, { icon: pinIcon('上車') }).addTo(map),
   ];
   map.invalidateSize();
   map.fitBounds(L.latLngBounds([me, to]), { padding: [40, 40], maxZoom: 18 });
+}
+// B：成程路：行路（虛線）→ 第一程（實線）→ 轉車 → 第二程 → 行路去目的地
+function renderRouteMap(r) {
+  $('mapSec').hidden = false;
+  const c = r.c, p = D.pats[c.pi], q = c.x ? D.pats[c.pi2] : null;
+  const board = D.stops[p.s[c.a]], off1 = D.stops[p.s[c.b]];
+  const board2 = q && D.stops[q.s[c.a2]], last = q ? D.stops[q.s[c.b2]] : off1;
+  $('mapTitle').innerHTML = `成程路：<b>${esc(board[2])}</b> 上車${q ? ` → <b>${esc(off1[2])}</b> 轉車` : ''} → <b>${esc(last[2])}</b> 落車 → 行去目的地`;
+  setHTML($('goWrap'), `<a class="go" href="${navUrl(board, manualOrigin)}" target="_blank" rel="noopener">${NAV_ICON} 帶我去上車站<span>${esc(board[2])}</span></a>
+    ${q ? `<a class="go go2" href="${navUrl(board2, off1)}" target="_blank" rel="noopener">搭完第一程，帶我去轉車站<span>${esc(board2[2])}</span></a>` : ''}
+    <a class="go go2" href="${navUrl(dest, last)}" target="_blank" rel="noopener">落車後，帶我去目的地<span>${esc(dest.name)}</span></a>
+    <button type="button" class="go go3" data-ride="1">🚌 我上咗車，提我幾時落車</button>`);
+  initMap(); if (!map) return;
+  const key = `r|${ckey(c)}|${origin.lat.toFixed(4)}|${origin.lng.toFixed(4)}|${dest.lat}|${dest.lng}`;
+  if (key === mapKey) return;
+  mapKey = key; layers.forEach((l) => map.removeLayer(l));
+  const ll = (st) => [st[0], st[1]], me = [origin.lat, origin.lng], end = [dest.lat, dest.lng];
+  const leg1 = p.s.slice(c.a, c.b + 1).map((i) => ll(D.stops[i])), leg2 = q ? q.s.slice(c.a2, c.b2 + 1).map((i) => ll(D.stops[i])) : [];
+  const walk = (a, b) => L.polyline([a, b], { color: '#D3D1C7', weight: 3, dashArray: '4 7' }).addTo(map);
+  const line = (pts, col) => L.polyline(pts, { color: col, weight: 6, opacity: 0.9 }).addTo(map);
+  const dots = (pts, col) => pts.slice(1, -1).map((x) => L.circleMarker(x, { radius: 3, color: col, weight: 2, fillColor: '#FFFFFF', fillOpacity: 1 }).addTo(map));
+  layers = [walk(me, leg1[0]), line(leg1, CO[p.co][1]), ...dots(leg1, CO[p.co][1])];
+  if (q) layers.push(walk(leg1[leg1.length - 1], leg2[0]), line(leg2, CO[q.co][1]), ...dots(leg2, CO[q.co][1]));
+  const fin = q ? leg2[leg2.length - 1] : leg1[leg1.length - 1];
+  layers.push(walk(fin, end),
+    L.circleMarker(me, { radius: 9, color: '#FFFFFF', weight: 3, fillColor: '#378ADD', fillOpacity: 1 }).addTo(map).bindTooltip(manualOrigin ? '起點' : '你', { permanent: true, direction: 'left', className: 'tip' }),
+    L.marker(leg1[0], { icon: pinIcon('上車') }).addTo(map),
+    ...(q ? [L.marker(leg2[0], { icon: pinIcon('轉車', 'xf') }).addTo(map)] : []),
+    L.marker(fin, { icon: pinIcon('落車', 'off') }).addTo(map),
+    L.marker(end, { icon: pinIcon('目的地', 'dst') }).addTo(map));
+  map.invalidateSize();
+  map.fitBounds(L.latLngBounds([me, ...leg1, ...leg2, end]), { padding: [30, 30], maxZoom: 17 });
 }
 function pickFrom(ev) {
   if (ev.target.closest('[data-more]')) { showAllNear = !showAllNear; render(); return; }
@@ -410,7 +468,66 @@ function pickFrom(ev) {
 }
 $('near').addEventListener('click', pickFrom);
 $('alts').addEventListener('click', pickFrom);
-function render() { const now = Date.now(); renderStatus(now); renderRoutes(now); renderNear(now); renderMap(); }
+/* ---------- E：搭車時提示幾時落車（用手機定位計去到邊個站） ---------- */
+let rideMode = null, wake = null;
+async function keepAwake(on) {   // 搭車時唔好熄螢幕（iPhone 要 iOS 16.4 或以上）
+  try {
+    if (on && 'wakeLock' in navigator && !wake) { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); }
+    if (!on && wake) { await wake.release(); wake = null; }
+  } catch {}
+}
+function startRide() {
+  if (!curRoute) return;
+  if (!here) { $('status').textContent = '落車提示要用手機定位，請先允許「位置」'; return; }
+  const c = curRoute.c;
+  rideMode = { c: { ...c }, leg: 1, pos: c.a, buzzed: {} };
+  keepAwake(true); render(); window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+function endRide() { rideMode = null; keepAwake(false); render(); }
+function buzz(k) { if (!rideMode.buzzed[k]) { rideMode.buzzed[k] = true; try { navigator.vibrate && navigator.vibrate([300, 150, 300]); } catch {} } }
+function renderRide() {
+  const bar = $('rideBar');
+  if (!rideMode) { bar.hidden = true; setHTML(bar, ''); return; }
+  bar.hidden = false;
+  const c = rideMode.c, two = !!c.pi2 && c.pi2 !== undefined && c.x;
+  const pat = rideMode.leg === 1 ? D.pats[c.pi] : D.pats[c.pi2];
+  const a = rideMode.leg === 1 ? c.a : c.a2, b = rideMode.leg === 1 ? c.b : c.b2;
+  // 搵最近嘅沿途車站，只會向前行，唔會倒退
+  if (here) {
+    let bestI = -1, bestM = Infinity;
+    for (let i = rideMode.pos; i <= b; i++) { const st = D.stops[pat.s[i]], m = dist(here.lat, here.lng, st[0], st[1]); if (m < bestM) { bestM = m; bestI = i; } }
+    if (bestI >= 0 && bestM < 350) rideMode.pos = Math.max(rideMode.pos, bestI);
+  }
+  const off = D.stops[pat.s[b]], left = b - rideMode.pos;
+  const nearOff = here && dist(here.lat, here.lng, off[0], off[1]) < 150;
+  const nextSt = rideMode.pos < b ? D.stops[pat.s[rideMode.pos + 1]][2] : off[2];
+  let big, cls = '';
+  if (left <= 0 || nearOff) { big = '到站！而家落車'; cls = 'now'; buzz('arrive' + rideMode.leg); }
+  else if (left === 1) { big = '下一站落車！'; cls = 'soon'; buzz('next' + rideMode.leg); }
+  else big = `仲有 ${left} 個站`;
+  const legTxt = two ? `第 ${rideMode.leg} 程：` : '';
+  const acc = here && here.acc > 120 ? `<div class="small">定位誤差約 ${Math.round(here.acc)} 米，站數可能有少少偏差</div>` : '';
+  let actions = '';
+  if (two && rideMode.leg === 1 && (left <= 0 || nearOff)) {
+    const q = D.pats[c.pi2], b2 = D.stops[q.s[c.a2]];
+    const guide = c.same ? `<div class="rb-guide">喺站內轉綫：跟指示牌去 <b>${esc(q.r)}</b> 月台</div>` : `<a class="rb-btn" href="${navUrl(b2, off)}" target="_blank" rel="noopener">帶我去轉車站 ${esc(b2[2])}</a>`;
+    actions = `${guide}<button type="button" class="rb-btn" data-leg2="1">我上咗 ${esc(q.r)}</button>`;
+  } else if (left <= 0 || nearOff) {
+    actions = `<a class="rb-btn" href="${navUrl(dest, off)}" target="_blank" rel="noopener">帶我去目的地</a>`;
+  }
+  setHTML(bar, `<div class="rb ${cls}">
+    <div class="rb-top"><span>${legTxt}${coSpan(pat)}（${esc(pat.d)}方向）</span><button type="button" class="rb-end" data-ride-end="1">結束</button></div>
+    <div class="rb-big">${big}</div>
+    <div>喺 <b>${esc(off[2])}</b> 落車${left > 1 ? ` · 下一站：${esc(nextSt)}` : ''}</div>${acc}
+    ${actions ? `<div class="rb-act">${actions}</div>` : ''}</div>`);
+}
+document.addEventListener('click', (ev) => {
+  if (ev.target.closest('[data-ride]')) startRide();
+  else if (ev.target.closest('[data-ride-end]')) endRide();
+  else if (ev.target.closest('[data-leg2]') && rideMode) { rideMode.leg = 2; rideMode.pos = rideMode.c.a2; render(); }
+});
+document.addEventListener('visibilitychange', () => { if (rideMode && document.visibilityState === 'visible') keepAwake(true); });
+function render() { const now = Date.now(); renderStatus(now); renderRoutes(now); renderNear(now); renderMap(); renderRide(); }
 
 /* ---------- 更新循環 ---------- */
 let again = false;   // 計緊嗰陣改咗起點或者終點，計完即刻再計一次
@@ -428,7 +545,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 /* ---------- 定位 ---------- */
 function setOrigin(pos) {
   here = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: pos.coords.accuracy };
-  if (manualOrigin) return;
+  if (manualOrigin || rideMode) { if (rideMode) renderRide(); return; }   // 搭緊車時唔好重新計起點
   if (!origin || dist(origin.lat, origin.lng, here.lat, here.lng) > 60) { origin = { ...here }; cache.clear(); refresh(); }
 }
 function geoErr(e) {

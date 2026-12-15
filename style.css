@@ -73,3 +73,21 @@ button.card.sel{border-color:#BA7517}
 .alight{font-size:16px;margin-top:6px}.alight b{color:#FAC775}
 .steps b:not(.x){font-weight:700}
 .steps li>div b{color:#FAC775}
+.tagrow{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.back{background:none;border:1px solid #3A3E42;border-radius:16px;color:#B4B2A9;font-size:13px;padding:6px 12px;font-family:inherit;cursor:pointer;min-height:36px}
+.mid .a2{font-size:14px}.mid .a2 b{color:#FAC775;font-weight:500}
+.mid .a .tag{font-size:12px;color:#111315;background:#FAC775;border-radius:6px;padding:1px 6px}
+#mapTitle b{color:#F2F2EF;font-weight:500}
+.pin{width:52px}.pin.xf{background:#F0997B}.pin.off{background:#97C459}.pin.dst{background:#F2F2EF}
+.go3{background:#1C1F22;color:#F2F2EF;border:1px solid #3A3E42;font-size:15px;width:100%;font-family:inherit;cursor:pointer;justify-content:center}
+.ridebar{position:sticky;top:0;z-index:1000;margin:-4px -4px 0}
+.rb{background:#1C1F22;border:2px solid #378ADD;border-radius:16px;padding:14px 16px;display:flex;flex-direction:column;gap:6px;font-size:15px;box-shadow:0 6px 16px rgba(0,0,0,.5)}
+.rb b{color:#FAC775}
+.rb-top{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:14px;color:#B4B2A9}
+.rb-big{font-size:34px;font-weight:700;line-height:1.15}
+.rb.soon{border-color:#FAC775}.rb.soon .rb-big{color:#FAC775}
+.rb.now{border-color:#FAC775;background:#412402}.rb.now .rb-big{color:#FAC775}
+.rb-end{background:none;border:1px solid #3A3E42;border-radius:16px;color:#F2F2EF;padding:6px 14px;font-size:14px;font-family:inherit;min-height:36px;cursor:pointer}
+.rb-act{display:flex;gap:8px;flex-wrap:wrap;margin-top:4px}
+.rb-btn{flex:1;min-height:44px;display:flex;align-items:center;justify-content:center;border-radius:12px;background:#FAC775;color:#111315;font-weight:700;text-decoration:none;border:0;font-size:15px;font-family:inherit;padding:0 10px;cursor:pointer}
+.rb-guide{width:100%;font-size:15px}
