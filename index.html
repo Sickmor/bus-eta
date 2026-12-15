@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-HK">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111315">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="快車">
+<title>快車：巴士港鐵到站</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <label for="dest" class="muted">去邊度？</label>
+    <form id="searchForm" class="row" autocomplete="off">
+      <input id="dest" type="search" placeholder="輸入地點，例如 觀塘 apm" enterkeyhint="search">
+      <button type="button" id="locBtn" class="iconbtn" aria-label="重新定位">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FAC775" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+      </button>
+    </form>
+    <div id="results" class="results" hidden></div>
+    <div class="row chips" id="chips">
+      <button type="button" class="chip" data-place="home">屋企</button>
+      <button type="button" class="chip" data-place="work">公司</button>
+      <button type="button" class="chip dashed" id="clearDest" hidden>✕ 清除目的地</button>
+    </div>
+    <div id="status" class="muted small">定位中…</div>
+    <div id="stale" class="warn" hidden>數據超過 2 分鐘未更新，請檢查網絡</div>
+  </header>
+
+  <section id="routeSec" hidden>
+    <div id="best"></div>
+    <div id="saveRow" class="row chips small-gap" hidden>
+      <span class="muted small">設為：</span>
+      <button type="button" class="chip" data-save="home">屋企</button>
+      <button type="button" class="chip" data-save="work">公司</button>
+    </div>
+    <h2 class="h2" id="altTitle" hidden>其他選擇</h2>
+    <div id="alts" class="list"></div>
+  </section>
+
+  <section>
+    <h2 class="h2">附近最快到嘅車</h2>
+    <div id="near" class="list"><div class="empty">等緊定位…</div></div>
+  </section>
+
+  <footer class="legend">
+    <span><i style="color:#FAC775">■</i> 實時</span>
+    <span><i style="color:#888780">■</i> 時間表／估算</span>
+    <span><i style="color:#85B7EB">■</i> 搭車（估算）</span>
+    <p class="muted small">數據來源：DATA.GOV.HK（九巴、城巴、專線小巴、新大嶼山巴士、港鐵）。搭車時間為估算，實際以現場為準。</p>
+  </footer>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
