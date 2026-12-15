@@ -12,7 +12,7 @@ const API = {
 const CO = { KMB: ['九巴', '#F0997B'], CTB: ['城巴', '#FAC775'], GMB: ['小巴', '#97C459'], NLB: ['嶼巴', '#5DCAA5'], MTR: ['港鐵', '#85B7EB'] };
 const REFRESH_MS = 15000, STALE_MS = 120000;
 const WALK = 75, WALK_FACTOR = 1.25;           // 每分鐘行 75 米；街道比直線長 25%
-const NEAR_R = 350, ORIG_R = 900, DEST_R = 650, MTR_R = 900;   // ORIG_R：行 15 分鐘內
+const NEAR_R = 350, ORIG_R = 900, DEST_R = 900, MTR_R = 900;   // 上車同落車都計行 15 分鐘內
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -180,7 +180,8 @@ function cumT(pi) {             // 每條路線由起點計嘅累積搭車分鐘
   cumCache.set(pi, c); return c;
 }
 const ride = (pi, a, b) => { const c = cumT(pi); return c[b] - c[a]; };
-const rkey = (p) => `${p.co}|${p.r}|${p.d}`;
+const rkey = (p) => `${p.co}|${p.r}|${p.d}|${p.k.slice(0, 2).join()}`;   // 同一條線嘅正常同特別班次分開計，冇開嗰個唔會蓋過有開嗰個
+const rname = (p) => `${p.co}|${p.r}|${p.d}`;
 const stationWalk = (p) => (p.co === 'MTR' ? 2 : 0);   // 入閘、落月台
 const nearCache = new Map();
 function nearStops(s) {
@@ -190,11 +191,12 @@ function nearStops(s) {
 function findCandidates(o, d) {
   const os = stopsNear(o.lat, o.lng, ORIG_R), dsList = stopsNear(d.lat, d.lng, DEST_R), ds = new Map(dsList);
   // 每條路線只保留最近嘅上車站
-  const board = new Map();
+  const board = new Map(), boardRoutes = new Set();
   for (const [s, mo] of os) for (const [pi, pos] of stopPats[s]) {
     const p = D.pats[pi]; if (pos >= p.s.length - 1) continue;
     const wO = walkMin(mo) + stationWalk(p), k = rkey(p);
     if (!board.has(k) || board.get(k).wO > wO) board.set(k, { pi, a: pos, wO });
+    boardRoutes.add(rname(p));
   }
   const out = new Map();
   // 直達
@@ -213,10 +215,10 @@ function findCandidates(o, d) {
     const p = D.pats[pi], wD = walkMin(md) + stationWalk(p);
     for (let k = 0; k < pos; k++) {
       const t = p.s[k], cost = ride(pi, k, pos) + wD + AVG_WAIT[p.co];
-      let arr = toDest.get(t); if (!arr) toDest.set(t, (arr = []));
+      let arr = toDest.get(t); if (!arr) toDest.set(t, (arr = []));   // k = 版本；n = 線名
       const ex = arr.find((e) => e.k === rkey(p));
       if (ex) { if (ex.cost > cost) Object.assign(ex, { pi, a: k, b: pos, wD, cost }); }
-      else arr.push({ k: rkey(p), pi, a: k, b: pos, wD, cost });
+      else arr.push({ k: rkey(p), n: rname(p), pi, a: k, b: pos, wD, cost });
     }
   }
   for (const arr of toDest.values()) { arr.sort((x, y) => x.cost - y.cost); arr.length = Math.min(arr.length, 5); }
@@ -231,7 +233,7 @@ function findCandidates(o, d) {
       for (const [t2, mt] of nearStops(t)) {
         const cand = toDest.get(t2); if (!cand) continue;
         for (const e of cand) {
-          if (e.k === kA || board.has(e.k)) continue;   // 第二程喺起點附近已經搭得到，就唔使轉
+          if (e.n === rname(p) || boardRoutes.has(e.n)) continue;   // 同一條線，或者第二程喺起點附近已經搭得到，就唔使轉
           const q = D.pats[e.pi];
           const same = p.co === 'MTR' && q.co === 'MTR' && t === t2;
           const wT = same ? 3 : walkMin(mt) + stationWalk(p) + stationWalk(q);
@@ -244,10 +246,10 @@ function findCandidates(o, d) {
     }
   }
   const all = [...out.values()].sort((x, y) => x.est - y.est);
-  const direct = all.filter((c) => !c.x).slice(0, 8), xfer = all.filter((c) => c.x);
+  const direct = all.filter((c) => !c.x).slice(0, 14), xfer = all.filter((c) => c.x);
   const bestDirect = direct.length ? direct[0].est : Infinity;
   // 轉車只保留同直達差唔多或者更快嘅幾條
-  return [...direct, ...xfer.filter((c) => c.est < bestDirect + 10).slice(0, 6)];  // 最後由實時班次決定邊條最快
+  return [...direct, ...xfer.filter((c) => c.est < bestDirect + 10).slice(0, 8)];  // 最後由實時班次決定邊條最快
 }
 async function refreshRoutes() {
   if (!dest || !origin) return;
@@ -328,7 +330,9 @@ function renderRoutes(now) {
   if (directWalk < 6) { setHTML(best, `<div class="empty">${esc(dest.name)} 好近，直接行路大約 ${Math.ceil(directWalk)} 分鐘</div>`); setHTML(alts, ''); clearGo(); $('altTitle').hidden = true; return; }
   if (!cands.length) { setHTML(best, `<div class="empty">${busy ? '計緊路線…' : `搵唔到去 ${esc(dest.name)} 嘅路線（直達或者轉車一次）`}</div>`); setHTML(alts, ''); clearGo(); $('altTitle').hidden = true; return; }
   const seen = new Set();   // 同一組合（例如港鐵分支）只顯示一次
-  const ok = cands.map((c) => evalCand(c, now)).filter((x) => x.total < Infinity).sort((a, b) => a.total - b.total)
+  // 排序時轉車加 5 分鐘：轉車要明顯快過直達先推薦（顯示嘅時間仍然係真實估計）
+  const XFER_PENALTY = 5, score = (x) => x.total + (x.c.x ? XFER_PENALTY : 0);
+  const ok = cands.map((c) => evalCand(c, now)).filter((x) => x.total < Infinity).sort((a, b) => score(a) - score(b))
     .filter((x) => { const p = D.pats[x.c.pi], k = x.c.x ? `${p.co}${p.r}>${D.pats[x.c.pi2].co}${D.pats[x.c.pi2].r}` : `${p.co}${p.r}`; if (seen.has(k)) return false; seen.add(k); return true; });
   if (!ok.length) { setHTML(best, `<div class="empty">相關路線暫時冇班次資料，請稍後再試</div>`); setHTML(alts, ''); clearGo(); return; }
   const b = ok[0], p = D.pats[b.c.pi];
@@ -551,4 +555,9 @@ async function boot() {
   navigator.geolocation.watchPosition(setOrigin, geoErr, { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 });
 }
 boot();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((r) => r.update()).catch(() => {});
+  // 有新版本裝好就自動換（第一次安裝唔使）
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController && !window._reloaded) { window._reloaded = true; location.reload(); } });
+}
