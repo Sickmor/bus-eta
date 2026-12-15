@@ -102,38 +102,11 @@ function rideMin(pi, a, b) {
   const p = D.pats[pi]; let t = 0;
   for (let i = a; i < b; i++) {
     const s = D.stops[p.s[i]], u = D.stops[p.s[i + 1]], d = dist(s[0], s[1], u[0], u[1]);
-    if (p.co === 'MTR') { t += d / 600 + 0.5; continue; }
+    if (p.co === 'MTR') { t += 0.6 + d / (d > 2500 ? 1100 : d > 1200 ? 800 : 600); continue; }  // 長路段（例如屯馬綫新界段）快好多
     const v = (d < 600 ? 300 : d < 1500 ? 450 : 650) * (p.co === 'GMB' ? 1.15 : 1);
     t += 0.4 + (d * 1.25) / v;
   }
   return t;
-}
-
-/* ---------- 直達路線搜尋 ---------- */
-function findCandidates(o, d) {
-  const os = stopsNear(o.lat, o.lng, ORIG_R), ds = new Map(stopsNear(d.lat, d.lng, DEST_R).map(([s, m]) => [s, m]));
-  const best = new Map();
-  for (const [s, mo] of os) {
-    for (const [pi, pos] of stopPats[s]) {
-      const p = D.pats[pi];
-      for (let j = pos + 1; j < p.s.length; j++) {
-        const md = ds.get(p.s[j]); if (md === undefined) continue;
-        const ride = rideMin(pi, pos, j);
-        const wO = walkMin(mo) + (p.co === 'MTR' ? 2 : 0), wD = walkMin(md) + (p.co === 'MTR' ? 2 : 0);
-        const est = wO + ride + wD + (p.co === 'MTR' ? 2.5 : 6);
-        const key = `${p.co}|${p.r}|${p.d}`;
-        if (!best.has(key) || best.get(key).est > est) best.set(key, { pi, a: pos, b: j, wO, wD, ride, est });
-      }
-    }
-  }
-  return [...best.values()].sort((x, y) => x.est - y.est).slice(0, 12);
-}
-
-async function refreshRoutes() {
-  if (!dest || !origin) return;
-  const list = findCandidates(origin, dest);
-  await Promise.all(list.map(async (c) => { c.etas = await etas(c.pi, c.a); }));
-  cands = list;
 }
 
 /* ---------- 附近到站 ---------- */
@@ -189,53 +162,180 @@ function renderNear(now) {
     <div class="mid"><div class="a">往 ${esc(r.dest)}</div><div class="b">${esc(r.st[2])} · ${Math.round(r.m)} 米</div></div>
     ${etaCell(r.nx, now)}</button>`).join(''));
 }
+/* ---------- 路線搜尋：直達 + 一次轉車 ---------- */
+const AVG_WAIT = { MTR: 2.5, GMB: 6, KMB: 6, CTB: 6, NLB: 10 };
+const XFER_R = 300, XFER_BUF = 2;
+const cumCache = new Map();
+function cumT(pi) {             // 每條路線由起點計嘅累積搭車分鐘，避免重複計
+  let c = cumCache.get(pi); if (c) return c;
+  const p = D.pats[pi]; c = [0];
+  for (let i = 0; i < p.s.length - 1; i++) c.push(c[i] + rideMin(pi, i, i + 1));
+  cumCache.set(pi, c); return c;
+}
+const ride = (pi, a, b) => { const c = cumT(pi); return c[b] - c[a]; };
+const rkey = (p) => `${p.co}|${p.r}|${p.d}`;
+const stationWalk = (p) => (p.co === 'MTR' ? 2 : 0);   // 入閘、落月台
+const nearCache = new Map();
+function nearStops(s) {
+  let r = nearCache.get(s); if (r) return r;
+  const st = D.stops[s]; r = stopsNear(st[0], st[1], XFER_R, XFER_R); nearCache.set(s, r); return r;
+}
+function findCandidates(o, d) {
+  const os = stopsNear(o.lat, o.lng, ORIG_R), dsList = stopsNear(d.lat, d.lng, DEST_R), ds = new Map(dsList);
+  // 每條路線只保留最近嘅上車站
+  const board = new Map();
+  for (const [s, mo] of os) for (const [pi, pos] of stopPats[s]) {
+    const p = D.pats[pi]; if (pos >= p.s.length - 1) continue;
+    const wO = walkMin(mo) + stationWalk(p), k = rkey(p);
+    if (!board.has(k) || board.get(k).wO > wO) board.set(k, { pi, a: pos, wO });
+  }
+  const out = new Map();
+  // 直達
+  for (const { pi, a, wO } of board.values()) {
+    const p = D.pats[pi];
+    for (let j = a + 1; j < p.s.length; j++) {
+      const md = ds.get(p.s[j]); if (md === undefined) continue;
+      const wD = walkMin(md) + stationWalk(p), r = ride(pi, a, j), est = wO + AVG_WAIT[p.co] + r + wD;
+      const k = 'd|' + rkey(p);
+      if (!out.has(k) || out.get(k).est > est) out.set(k, { x: false, pi, a, b: j, wO, wD, ride: r, est });
+    }
+  }
+  // 終點一邊：每個可能嘅轉車上車站，記低去到終點最快嘅幾條路線
+  const toDest = new Map();
+  for (const [s, md] of dsList) for (const [pi, pos] of stopPats[s]) {
+    const p = D.pats[pi], wD = walkMin(md) + stationWalk(p);
+    for (let k = 0; k < pos; k++) {
+      const t = p.s[k], cost = ride(pi, k, pos) + wD + AVG_WAIT[p.co];
+      let arr = toDest.get(t); if (!arr) toDest.set(t, (arr = []));
+      const ex = arr.find((e) => e.k === rkey(p));
+      if (ex) { if (ex.cost > cost) Object.assign(ex, { pi, a: k, b: pos, wD, cost }); }
+      else arr.push({ k: rkey(p), pi, a: k, b: pos, wD, cost });
+    }
+  }
+  for (const arr of toDest.values()) { arr.sort((x, y) => x.cost - y.cost); arr.length = Math.min(arr.length, 5); }
+  // 起點一邊：沿第一程每個站，搵 300 米內可以轉嘅第二程
+  for (const { pi, a, wO } of board.values()) {
+    const p = D.pats[pi], kA = rkey(p);
+    for (let j = a + 1; j < p.s.length; j++) {
+      const t = p.s[j], rA = ride(pi, a, j);
+      const base = wO + AVG_WAIT[p.co] + rA;
+      for (const [t2, mt] of nearStops(t)) {
+        const cand = toDest.get(t2); if (!cand) continue;
+        for (const e of cand) {
+          if (e.k === kA || board.has(e.k)) continue;   // 第二程喺起點附近已經搭得到，就唔使轉
+          const q = D.pats[e.pi];
+          const same = p.co === 'MTR' && q.co === 'MTR' && t === t2;
+          const wT = same ? 3 : walkMin(mt) + stationWalk(p) + stationWalk(q);
+          const est = base + wT + XFER_BUF + e.cost;
+          const k = `x|${kA}|${e.k}`;
+          if (!out.has(k) || out.get(k).est > est)
+            out.set(k, { x: true, pi, a, b: j, wO, rideA: rA, wT, same, pi2: e.pi, a2: e.a, b2: e.b, wD: e.wD, ride2: ride(e.pi, e.a, e.b), est });
+        }
+      }
+    }
+  }
+  const all = [...out.values()].sort((x, y) => x.est - y.est);
+  const direct = all.filter((c) => !c.x).slice(0, 8), xfer = all.filter((c) => c.x);
+  const bestDirect = direct.length ? direct[0].est : Infinity;
+  // 轉車只保留同直達差唔多或者更快嘅幾條
+  return [...direct, ...xfer.filter((c) => c.est < bestDirect + 10).slice(0, 6)];  // 最後由實時班次決定邊條最快
+}
+async function refreshRoutes() {
+  if (!dest || !origin) return;
+  const list = findCandidates(origin, dest);
+  await Promise.all(list.map(async (c) => {
+    [c.etas, c.etas2] = await Promise.all([etas(c.pi, c.a), c.x ? etas(c.pi2, c.a2) : null]);
+  }));
+  cands = list;
+}
 function evalCand(c, now) {
   const arrive = now + c.wO * 60000;
   const e = upcoming((c.etas || []).filter((x) => x.pos === undefined || x.pos >= c.b), arrive)[0];
   if (!e) return { c, total: Infinity };
   const wait = Math.max(0, (e.t - arrive) / 60000);
-  return { c, e, wait, ride: c.ride, total: c.wO + wait + c.ride + c.wD };
+  if (!c.x) return { c, e, wait, total: c.wO + wait + c.ride + c.wD };
+  // 第二程：預計去到轉車站嘅時間，再搵嗰時之後嘅班次
+  const atT2 = Math.max(e.t, arrive) + (c.rideA + c.wT + XFER_BUF) * 60000;
+  const e2 = upcoming((c.etas2 || []).filter((x) => x.pos === undefined || x.pos >= c.b2), atT2)[0];
+  const q = D.pats[c.pi2];
+  const wait2 = e2 ? Math.max(0, (e2.t - atT2) / 60000) : AVG_WAIT[q.co];
+  const total = (atT2 - now) / 60000 + wait2 + c.ride2 + c.wD;
+  return { c, e, wait, e2, wait2, guess2: !e2, total };
+}
+const hhmm = (t) => new Date(t).toLocaleTimeString('zh-HK', { hour: '2-digit', minute: '2-digit', hour12: false });
+const coSpan = (p) => `<span style="color:${CO[p.co][1]}">${CO[p.co][0]}</span> ${esc(p.r)}`;
+const stateTxt = (e) => e ? (e.live ? '實時' : '時間表') : '估算';
+let xferTarget = null;
+function bestDirectHTML(b, now, walkNote) {
+  const p = D.pats[b.c.pi], from = D.stops[p.s[b.c.a]], to = D.stops[p.s[b.c.b]];
+  const legs = [['行路', b.c.wO, '去' + from[2].slice(0, 6), '#D3D1C7'], ['等車', b.wait, stateTxt(b.e), b.e.live ? '#FAC775' : '#888780'],
+    ['搭車', b.c.ride, '估算', '#85B7EB'], ['行路', b.c.wD, '去目的地', '#D3D1C7']];
+  return `<div class="best">
+    <div class="tag">最快 · 推薦 · 直達</div>
+    <div><h1>${Math.ceil(b.total)}<small> 分鐘</small><span class="arr">約 ${hhmm(now + b.total * 60000)} 到達</span></h1></div>
+    <div><div class="line">${coSpan(p)} 往${esc(p.co === 'MTR' && b.e.dest ? mtrName(b.e.dest) : p.d)}</div>
+    <div class="muted small" style="margin-top:4px">${esc(from[2])} 上車 → ${esc(to[2])} 落車 · ${b.c.b - b.c.a} 個站</div></div>
+    <div class="bar">${legs.map((l) => `<div style="flex:${Math.max(l[1], 0.3)};background:${l[0] === '等車' ? l[3] : l[0] === '搭車' ? '#85B7EB' : '#5F5E5A'}"></div>`).join('')}</div>
+    <div class="legs">${legs.map((l) => `<div><span class="l">${l[0]}</span><span class="n" style="color:${l[3]}">${Math.round(l[1])}<small> 分</small></span><span class="x" style="color:${l[3]}">${esc(l[2])}</span></div>`).join('')}</div>
+    ${walkNote}</div>`;
+}
+function bestXferHTML(b, now, walkNote) {
+  const c = b.c, p = D.pats[c.pi], q = D.pats[c.pi2];
+  const s0 = D.stops[p.s[c.a]], s1 = D.stops[p.s[c.b]], s2 = D.stops[q.s[c.a2]], s3 = D.stops[q.s[c.b2]];
+  const m12 = Math.round(dist(s1[0], s1[1], s2[0], s2[1]));
+  const xferTxt = c.same ? `喺${esc(s1[2])}轉綫，跟指示牌去${esc(q.r)}月台` : `落車後行 ${m12} 米去 ${esc(s2[2])}`;
+  const segs = [[c.wO, '#5F5E5A'], [b.wait, b.e.live ? '#FAC775' : '#888780'], [c.rideA, '#85B7EB'], [c.wT + XFER_BUF + b.wait2, '#5F5E5A'], [c.ride2, '#85B7EB'], [c.wD, '#5F5E5A']];
+  const step = (n, title, sub, cls = '') => `<li><b class="${cls}">${n}</b><div><div>${title}</div><div class="muted small">${sub}</div></div></li>`;
+  return `<div class="best">
+    <div class="tag">最快 · 推薦 · 轉車 1 次</div>
+    <div><h1>${Math.ceil(b.total)}<small> 分鐘</small><span class="arr">約 ${hhmm(now + b.total * 60000)} 到達</span></h1></div>
+    <div class="line">${coSpan(p)} <span class="muted">→</span> ${coSpan(q)}</div>
+    <div class="bar">${segs.map((s) => `<div style="flex:${Math.max(s[0], 0.3)};background:${s[1]}"></div>`).join('')}</div>
+    <ol class="steps">
+      ${step(1, `行 ${Math.round(c.wO)} 分鐘去 ${esc(s0[2])}`, `等 ${Math.round(b.wait)} 分 · <span class="${b.e.live ? 'live' : 'sched'}">${stateTxt(b.e)}</span>`)}
+      ${step(2, `搭 ${coSpan(p)} 往${esc(p.co === 'MTR' && b.e.dest ? mtrName(b.e.dest) : p.d)}`, `坐 ${c.b - c.a} 個站 · 約 ${Math.round(c.rideA)} 分鐘 · 喺 ${esc(s1[2])} 落車`)}
+      ${step('轉', xferTxt, `等 ${Math.round(b.wait2)} 分 · <span class="${b.e2 && b.e2.live ? 'live' : 'sched'}">${b.guess2 ? '估算' : '預計班次'}</span>`, 'x')}
+      ${step(3, `搭 ${coSpan(q)} 往${esc(q.d)}`, `坐 ${c.b2 - c.a2} 個站 · 約 ${Math.round(c.ride2)} 分鐘 · 喺 ${esc(s3[2])} 落車`)}
+      ${step(4, `行 ${Math.round(c.wD)} 分鐘去目的地`, esc(dest.name))}
+    </ol>
+    ${walkNote}</div>`;
 }
 function renderRoutes(now) {
-  const clearGo = () => { autoTarget = null; };
-  if (!dest) { $('routeSec').hidden = true; return; }
+  const clearGo = () => { autoTarget = null; xferTarget = null; };
+  if (!dest) { $('routeSec').hidden = true; xferTarget = null; return; }
   $('routeSec').hidden = false; $('saveRow').hidden = false;
   const best = $('best'), alts = $('alts');
   if (!origin) { setHTML(best, `<div class="empty">等緊定位，定位之後會計路線</div>`); setHTML(alts, ''); clearGo(); return; }
   const directWalk = walkMin(dist(origin.lat, origin.lng, dest.lat, dest.lng));
   if (directWalk < 6) { setHTML(best, `<div class="empty">${esc(dest.name)} 好近，直接行路大約 ${Math.ceil(directWalk)} 分鐘</div>`); setHTML(alts, ''); clearGo(); $('altTitle').hidden = true; return; }
-  if (!cands.length) { setHTML(best, `<div class="empty">${busy ? '計緊路線…' : `搵唔到直達 ${esc(dest.name)} 嘅路線（第一版只計直達，未計轉車）`}</div>`); setHTML(alts, ''); clearGo(); $('altTitle').hidden = true; return; }
-  const ev = cands.map((c) => evalCand(c, now)).sort((a, b) => a.total - b.total);
-  const ok = ev.filter((x) => x.total < Infinity);
-  if (!ok.length) { setHTML(best, `<div class="empty">直達路線暫時冇班次資料，請稍後再試</div>`); setHTML(alts, ''); clearGo(); return; }
-  const b = ok[0], p = D.pats[b.c.pi], from = D.stops[p.s[b.c.a]], to = D.stops[p.s[b.c.b]];
-  const arr = new Date(now + b.total * 60000);
-  const hhmm = arr.toLocaleTimeString('zh-HK', { hour: '2-digit', minute: '2-digit', hour12: false });
-  const legs = [['行路', b.c.wO, '去' + from[2].slice(0, 6), '#D3D1C7'], ['等車', b.wait, b.e.live ? '實時' : '時間表', b.e.live ? '#FAC775' : '#888780'],
-    ['搭車', b.ride, '估算', '#85B7EB'], ['行路', b.c.wD, '去目的地', '#D3D1C7']];
+  if (!cands.length) { setHTML(best, `<div class="empty">${busy ? '計緊路線…' : `搵唔到去 ${esc(dest.name)} 嘅路線（直達或者轉車一次）`}</div>`); setHTML(alts, ''); clearGo(); $('altTitle').hidden = true; return; }
+  const seen = new Set();   // 同一組合（例如港鐵分支）只顯示一次
+  const ok = cands.map((c) => evalCand(c, now)).filter((x) => x.total < Infinity).sort((a, b) => a.total - b.total)
+    .filter((x) => { const p = D.pats[x.c.pi], k = x.c.x ? `${p.co}${p.r}>${D.pats[x.c.pi2].co}${D.pats[x.c.pi2].r}` : `${p.co}${p.r}`; if (seen.has(k)) return false; seen.add(k); return true; });
+  if (!ok.length) { setHTML(best, `<div class="empty">相關路線暫時冇班次資料，請稍後再試</div>`); setHTML(alts, ''); clearGo(); return; }
+  const b = ok[0], p = D.pats[b.c.pi];
   const walkNote = directWalk < b.total ? `<div class="muted small">提提你：直接行路大約 ${Math.ceil(directWalk)} 分鐘，可能仲快</div>` : '';
-  setHTML(best, `<div class="best">
-    <div class="tag">最快 · 推薦</div>
-    <div><h1>${Math.ceil(b.total)}<small> 分鐘</small><span class="arr">約 ${hhmm} 到達</span></h1></div>
-    <div><div class="line"><span style="color:${CO[p.co][1]}">${CO[p.co][0]}</span> ${esc(p.r)} 往${esc(p.co === 'MTR' && b.e.dest ? mtrName(b.e.dest) : p.d)}</div>
-    <div class="muted small" style="margin-top:4px">${esc(from[2])} 上車 → ${esc(to[2])} 落車 · ${b.c.b - b.c.a} 個站</div></div>
-    <div class="bar">${legs.map((l) => `<div style="flex:${Math.max(l[1], 0.3)};background:${l[0] === '等車' ? l[3] : l[0] === '搭車' ? '#85B7EB' : '#5F5E5A'}"></div>`).join('')}</div>
-    <div class="legs">${legs.map((l) => `<div><span class="l">${l[0]}</span><span class="n" style="color:${l[3]}">${Math.round(l[1])}<small> 分</small></span><span class="x" style="color:${l[3]}">${esc(l[2])}</span></div>`).join('')}</div>
-    ${walkNote}</div>`);
+  setHTML(best, b.c.x ? bestXferHTML(b, now, walkNote) : bestDirectHTML(b, now, walkNote));
   autoTarget = { s: p.s[b.c.a], label: `${CO[p.co][0]} ${p.r}` };
+  xferTarget = b.c.x ? { s: D.pats[b.c.pi2].s[b.c.a2], label: `${CO[D.pats[b.c.pi2].co][0]} ${D.pats[b.c.pi2].r}` } : null;
   const rest = ok.slice(1, 4);
   $('altTitle').hidden = !rest.length;
-  setHTML(alts, rest.map((x) => { const q = D.pats[x.c.pi], f = D.stops[q.s[x.c.a]];
-    return `<button type="button" class="card${picked && picked.s === q.s[x.c.a] ? ' sel' : ''}" data-s="${q.s[x.c.a]}" data-l="${esc(CO[q.co][0] + ' ' + q.r)}">${routeCell(q)}<div class="mid"><div class="a">${esc(f[2])} 上車</div>
-    <div class="b"><span class="${x.e.live ? 'live' : 'sched'}">等 ${Math.round(x.wait)} 分 · ${x.e.live ? '實時' : '時間表'}</span> · 行 ${Math.round(x.c.wO + x.c.wD)} 分</div></div>
-    <div class="eta"><b>${Math.ceil(x.total)}<small> 分</small></b></div></button>`; }).join(''));
+  setHTML(alts, rest.map((x) => {
+    const q = D.pats[x.c.pi], f = D.stops[q.s[x.c.a]], lab = CO[q.co][0] + ' ' + q.r;
+    const sel = picked && picked.s === q.s[x.c.a] && picked.label === lab ? ' sel' : '';
+    const rc = x.c.x ? `<div class="rt"><b style="font-size:16px">${esc(q.r)}<br>→${esc(D.pats[x.c.pi2].r)}</b><span style="color:#FAC775">轉車</span></div>` : routeCell(q);
+    return `<button type="button" class="card${sel}" data-s="${q.s[x.c.a]}" data-l="${esc(lab)}">${rc}<div class="mid"><div class="a">${esc(f[2])} 上車</div>
+    <div class="b"><span class="${x.e.live ? 'live' : 'sched'}">等 ${Math.round(x.wait)} 分 · ${stateTxt(x.e)}</span>${x.c.x ? ` · 喺${esc(D.stops[q.s[x.c.b]][2])}轉` : ` · 行 ${Math.round(x.c.wO + x.c.wD)} 分`}</div></div>
+    <div class="eta"><b>${Math.ceil(x.total)}<small> 分</small></b></div></button>`;
+  }).join(''));
 }
+
 function renderStatus(now) {
   if (!origin) return;
   const ago = lastRefresh ? Math.round((now - lastRefresh) / 1000) : null;
   const ns = stopsNear(origin.lat, origin.lng, 400)[0];
   const where = ns ? `由 ${D.stops[ns[0]][2]} 附近出發` : '已定位';
-  $('status').textContent = `${where}${dest ? ' · 直達路線' : ''}${ago !== null ? ` · ${ago} 秒前更新` : ''}`;
+  $('status').textContent = `${where}${dest ? ' · 直達 + 轉車' : ''}${ago !== null ? ` · ${ago} 秒前更新` : ''}`;
   $('stale').hidden = !(lastOk && now - lastOk > STALE_MS);
 }
 /* ---------- 車站位置地圖 ---------- */
@@ -264,7 +364,7 @@ function renderMap() {
   $('mapTitle').textContent = `${t.label} 上車站：${st[2]} · ${Math.round(m)} 米 · 行大約 ${Math.max(1, Math.round(walkMin(m)))} 分鐘`;
   setHTML($('goWrap'), `<a class="go" href="${walkUrl(st)}" target="_blank" rel="noopener">
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l7 19-7-4-7 4z"/></svg>
-    用 Google Maps 帶我去<span>${esc(st[2])}</span></a>`);
+    用 Google Maps 帶我去<span>${esc(st[2])}</span></a>${!picked && xferTarget ? `<a class="go go2" href="${walkUrl(D.stops[xferTarget.s])}" target="_blank" rel="noopener">搭完第一程，帶我去轉車站<span>${esc(D.stops[xferTarget.s][2])}</span></a>` : ''}`);
   initMap(); if (!map) return;
   const key = `${t.s}|${origin.lat.toFixed(4)}|${origin.lng.toFixed(4)}`;
   if (key === mapKey) return;

@@ -54,3 +54,9 @@ button.card.sel{border-color:#BA7517}
 .tip{background:#378ADD;color:#fff;border:0;font-weight:700;box-shadow:none}.tip:before{display:none}
 .leaflet-container{font-family:inherit}
 .leaflet-control-attribution{font-size:11px}
+.steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+.steps li{display:flex;gap:12px;align-items:flex-start;font-size:15px}
+.steps li>b{flex:none;width:26px;height:26px;border-radius:13px;background:#2A2E32;color:#F2F2EF;font-size:13px;display:flex;align-items:center;justify-content:center}
+.steps li>b.x{background:#FAC775;color:#111315}
+.go2{background:#1C1F22;color:#FAC775;border:1px solid #BA7517;font-size:15px}
+.go2:active{background:#26292D}
