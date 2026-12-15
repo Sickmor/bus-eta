@@ -18,7 +18,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let D = null, stopPats = null, grid = new Map();
-let here = null, origin = null, dest = null;
+let here = null, origin = null, dest = null, manualOrigin = null;   // manualOrigin：用戶自己揀嘅起點
 let nearRows = [], cands = [], lastOk = 0, lastRefresh = 0, busy = false;
 
 /* ---------- 距離同空間索引 ---------- */
@@ -141,7 +141,7 @@ async function refreshNear() {
 
 /* ---------- 顯示 ---------- */
 // 港鐵站用站名，等 Google Maps 自己搵入口；巴士小巴站用政府提供嘅位置
-const walkUrl = (st) => `https://www.google.com/maps/dir/?api=1&destination=${st[3] === 'MTR' ? encodeURIComponent('港鐵' + st[2]) : `${st[0]},${st[1]}`}&travelmode=walking`;
+const walkUrl = (st, from) => `https://www.google.com/maps/dir/?api=1${from ? `&origin=${from.lat},${from.lng}` : ''}&destination=${st[3] === 'MTR' ? encodeURIComponent('港鐵' + st[2]) : `${st[0]},${st[1]}`}&travelmode=walking`;
 let picked = null, autoTarget = null;
 function setHTML(el, html) { if (el._h !== html) { el._h = html; el.innerHTML = html; } }
 const upcoming = (arr, from) => (arr || []).filter((e) => e.t >= from - 20000).sort((a, b) => a.t - b.t);
@@ -281,7 +281,7 @@ const stateTxt = (e) => e ? (e.live ? '實時' : '時間表') : '估算';
 let xferTarget = null;
 function leaveHTML(b, now) {   // 車到站時間減行路時間 = 最遲出門時間
   const leave = b.e.t - b.c.wO * 60000, left = (leave - now) / 60000;
-  if (left < 1) return `<div class="leave now">而家就要出門</div>`;
+  if (left < 1) return `<div class="leave now">${manualOrigin ? '而家就要由起點出發' : '而家就要出門'}</div>`;
   return `<div class="leave">${hhmm(leave)} 前出門<span>仲有 ${Math.floor(left)} 分鐘</span></div>`;
 }
 function bestDirectHTML(b, now, walkNote) {
@@ -292,8 +292,9 @@ function bestDirectHTML(b, now, walkNote) {
     <div class="tag">最快 · 推薦 · 直達</div>
     <div><h1>${Math.ceil(b.total)}<small> 分鐘</small><span class="arr">約 ${hhmm(now + b.total * 60000)} 到達</span></h1></div>
     ${leaveHTML(b, now)}
-    <div><div class="line">${coSpan(p)} 往${esc(p.co === 'MTR' && b.e.dest ? mtrName(b.e.dest) : p.d)}</div>
-    <div class="muted small" style="margin-top:4px">${esc(from[2])} 上車 → ${esc(to[2])} 落車 · ${b.c.b - b.c.a} 個站</div></div>
+    <div><div class="line">${coSpan(p)} <span class="dir">（${esc(p.co === 'MTR' && b.e.dest ? mtrName(b.e.dest) : p.d)}方向）</span></div>
+    <div class="alight">喺 ${esc(from[2])} 上車 → 喺 <b>${esc(to[2])}</b> 落車</div>
+    <div class="muted small">坐 ${b.c.b - b.c.a} 個站</div></div>
     <div class="bar">${legs.map((l) => `<div style="flex:${Math.max(l[1], 0.3)};background:${l[0] === '等車' ? l[3] : l[0] === '搭車' ? '#85B7EB' : '#5F5E5A'}"></div>`).join('')}</div>
     <div class="legs">${legs.map((l) => `<div><span class="l">${l[0]}</span><span class="n" style="color:${l[3]}">${Math.round(l[1])}<small> 分</small></span><span class="x" style="color:${l[3]}">${esc(l[2])}</span></div>`).join('')}</div>
     ${walkNote}</div>`;
@@ -313,9 +314,9 @@ function bestXferHTML(b, now, walkNote) {
     <div class="bar">${segs.map((s) => `<div style="flex:${Math.max(s[0], 0.3)};background:${s[1]}"></div>`).join('')}</div>
     <ol class="steps">
       ${step(1, `行 ${Math.round(c.wO)} 分鐘去 ${esc(s0[2])}`, `等 ${Math.round(b.wait)} 分 · <span class="${b.e.live ? 'live' : 'sched'}">${stateTxt(b.e)}</span>`)}
-      ${step(2, `搭 ${coSpan(p)} 往${esc(p.co === 'MTR' && b.e.dest ? mtrName(b.e.dest) : p.d)}`, `坐 ${c.b - c.a} 個站 · 約 ${Math.round(c.rideA)} 分鐘 · 喺 ${esc(s1[2])} 落車`)}
+      ${step(2, `搭 ${coSpan(p)} <span class="dir">（${esc(p.co === 'MTR' && b.e.dest ? mtrName(b.e.dest) : p.d)}方向）</span>，喺 <b>${esc(s1[2])}</b> 落車`, `坐 ${c.b - c.a} 個站 · 約 ${Math.round(c.rideA)} 分鐘`)}
       ${step('轉', xferTxt, `等 ${Math.round(b.wait2)} 分 · <span class="${b.e2 && b.e2.live ? 'live' : 'sched'}">${b.guess2 ? '估算' : '預計班次'}</span>`, 'x')}
-      ${step(3, `搭 ${coSpan(q)} 往${esc(q.d)}`, `坐 ${c.b2 - c.a2} 個站 · 約 ${Math.round(c.ride2)} 分鐘 · 喺 ${esc(s3[2])} 落車`)}
+      ${step(3, `搭 ${coSpan(q)} <span class="dir">（${esc(q.d)}方向）</span>，喺 <b>${esc(s3[2])}</b> 落車`, `坐 ${c.b2 - c.a2} 個站 · 約 ${Math.round(c.ride2)} 分鐘`)}
       ${step(4, `行 ${Math.round(c.wD)} 分鐘去目的地`, esc(dest.name))}
     </ol>
     ${walkNote}</div>`;
@@ -356,8 +357,8 @@ function renderStatus(now) {
   if (!origin) return;
   const ago = lastRefresh ? Math.round((now - lastRefresh) / 1000) : null;
   const ns = stopsNear(origin.lat, origin.lng, 400)[0];
-  const where = ns ? `由 ${D.stops[ns[0]][2]} 附近出發` : '已定位';
-  const acc = here && here.acc > 150 ? ` · 定位誤差約 ${Math.round(here.acc / 10) * 10} 米，建議撳定位掣再試` : '';
+  const where = manualOrigin ? `由 ${manualOrigin.name} 出發` : ns ? `由 ${D.stops[ns[0]][2]} 附近出發` : '已定位';
+  const acc = !manualOrigin && here && here.acc > 150 ? ` · 定位誤差約 ${Math.round(here.acc / 10) * 10} 米，建議撳定位掣再試` : '';
   $('status').textContent = `${where}${dest ? ' · 直達 + 轉車' : ''}${ago !== null ? ` · ${ago} 秒前更新` : ''}${acc}`;
   $('stale').hidden = !(lastOk && now - lastOk > STALE_MS);
 }
@@ -385,7 +386,7 @@ function renderMap() {
   sec.hidden = false;
   const st = D.stops[t.s], m = dist(origin.lat, origin.lng, st[0], st[1]);
   $('mapTitle').textContent = `${t.label} 上車站：${st[2]} · ${Math.round(m)} 米 · 行大約 ${Math.max(1, Math.round(walkMin(m)))} 分鐘`;
-  setHTML($('goWrap'), `<a class="go" href="${walkUrl(st)}" target="_blank" rel="noopener">
+  setHTML($('goWrap'), `<a class="go" href="${walkUrl(st, manualOrigin)}" target="_blank" rel="noopener">
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l7 19-7-4-7 4z"/></svg>
     用 Google Maps 帶我去<span>${esc(st[2])}</span></a>${!picked && xferTarget ? `<a class="go go2" href="${walkUrl(D.stops[xferTarget.s])}" target="_blank" rel="noopener">搭完第一程，帶我去轉車站<span>${esc(D.stops[xferTarget.s][2])}</span></a>` : ''}`);
   initMap(); if (!map) return;
@@ -395,7 +396,7 @@ function renderMap() {
   const me = [origin.lat, origin.lng], to = [st[0], st[1]];
   layers = [
     L.polyline([me, to], { color: '#FAC775', weight: 3, dashArray: '6 8' }).addTo(map),
-    L.circleMarker(me, { radius: 9, color: '#FFFFFF', weight: 3, fillColor: '#378ADD', fillOpacity: 1 }).addTo(map).bindTooltip('你', { permanent: true, direction: 'left', className: 'tip' }),
+    L.circleMarker(me, { radius: 9, color: '#FFFFFF', weight: 3, fillColor: '#378ADD', fillOpacity: 1 }).addTo(map).bindTooltip(manualOrigin ? '起點' : '你', { permanent: true, direction: 'left', className: 'tip' }),
     L.marker(to, { icon: L.divIcon({ className: '', html: '<div class="pin">上車</div>', iconSize: [44, 28], iconAnchor: [22, 28] }) }).addTo(map),
   ];
   map.invalidateSize();
@@ -412,11 +413,13 @@ $('alts').addEventListener('click', pickFrom);
 function render() { const now = Date.now(); renderStatus(now); renderRoutes(now); renderNear(now); renderMap(); }
 
 /* ---------- 更新循環 ---------- */
+let again = false;   // 計緊嗰陣改咗起點或者終點，計完即刻再計一次
 async function refresh() {
-  if (!D || !origin || busy) return;
+  if (!D || !origin) return;
+  if (busy) { again = true; return; }
   busy = true; render();
   try { await Promise.all([refreshNear(), refreshRoutes()]); lastRefresh = Date.now(); }
-  finally { busy = false; render(); }
+  finally { busy = false; render(); if (again) { again = false; refresh(); } }
 }
 setInterval(() => { if (document.visibilityState === 'visible') render(); }, 1000);
 setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, REFRESH_MS);
@@ -425,6 +428,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 /* ---------- 定位 ---------- */
 function setOrigin(pos) {
   here = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: pos.coords.accuracy };
+  if (manualOrigin) return;
   if (!origin || dist(origin.lat, origin.lng, here.lat, here.lng) > 60) { origin = { ...here }; cache.clear(); refresh(); }
 }
 function geoErr(e) {
@@ -433,7 +437,7 @@ function geoErr(e) {
 }
 function locate(force) {
   if (!navigator.geolocation) return geoErr({ code: 0 });
-  if (force) { origin = null; navigator.geolocation.getCurrentPosition(setOrigin, geoErr, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }); }
+  if (force) { manualOrigin = null; $('from').value = ''; $('useMe').hidden = true; origin = null; navigator.geolocation.getCurrentPosition(setOrigin, geoErr, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }); }
 }
 $('locBtn').onclick = () => { $('status').textContent = '定位中…'; locate(true); };
 
@@ -481,40 +485,76 @@ async function geoSearch(q) {
   return j.slice(0, 6).map((x) => ({ name: noCode(x.nameZH) || x.addressZH, sub: x.addressZH || x.districtZH || '', ...hk80(x.y, x.x) }))
     .filter((x) => x.name && x.lat > 22 && x.lat < 22.7);
 }
-let found = [];
-$('searchForm').onsubmit = async (ev) => {
-  ev.preventDefault();
-  const q = $('dest').value.trim(); if (!q || !D) return;
-  showingRecent = false; const box = $('results'); box.hidden = false; box.innerHTML = `<button type="button" disabled>搜尋中…</button>`;
-  const [g, l] = await Promise.all([geoSearch(q), Promise.resolve(localSearch(q))]);
-  found = [...l.filter((x) => x.sub === '港鐵站'), ...g, ...l.filter((x) => x.sub !== '港鐵站')].slice(0, 10);
-  const note = geoOk ? '' : `<button type="button" disabled><span class="sub">地址搜尋服務暫時連唔到，只搜尋咗車站名</span></button>`;
-  box.innerHTML = (found.length ? found.map((x, i) => `<button type="button" data-i="${i}">${esc(x.name)}<span class="sub">${esc(x.sub)}</span></button>`).join('')
-    : `<button type="button" disabled>搵唔到「${esc(q)}」，試下輸入地區或者車站名</button>`) + note;
-};
-$('results').onclick = (ev) => {
-  const b = ev.target.closest('button[data-i]'); if (!b) return;
-  setDest(found[+b.dataset.i]);
-};
+/* 兩個搜尋欄共用：「由邊度？」(from) 同「去邊度？」(dest) */
 const recent = () => { try { return JSON.parse(localStorage.getItem('recent') || '[]'); } catch { return []; } };
 function addRecent(x) {
   try { const r = recent().filter((y) => y.name !== x.name); r.unshift({ name: x.name, sub: x.sub || '', lat: x.lat, lng: x.lng }); localStorage.setItem('recent', JSON.stringify(r.slice(0, 5))); } catch {}
 }
-function showRecent() {
-  const r = recent(); if (!r.length || $('dest').value.trim()) return;
-  found = r; showingRecent = true; const box = $('results'); box.hidden = false;
-  box.innerHTML = `<button type="button" disabled><span class="sub">最近搜尋</span></button>` + r.map((x, i) => `<button type="button" data-i="${i}">${esc(x.name)}<span class="sub">${esc(x.sub)}</span></button>`).join('');
+const FIELDS = {
+  from: { input: 'from', box: 'fromResults', form: 'fromForm', pick: (x) => setFrom(x) },
+  dest: { input: 'dest', box: 'results', form: 'searchForm', pick: (x) => setDest(x) },
+};
+const listHTML = (items, head = '') => (head ? `<button type="button" disabled><span class="sub">${head}</span></button>` : '') +
+  items.map((x, i) => `<button type="button" data-i="${i}">${esc(x.name)}<span class="sub">${esc(x.sub || '')}</span></button>`).join('');
+function closeLists() { for (const f of Object.values(FIELDS)) $(f.box).hidden = true; }
+function showQuick(key) {   // 空白時顯示：屋企、公司、最近搜尋
+  const f = FIELDS[key]; if ($(f.input).value.trim()) return;
+  const pl = places(), quick = [];
+  if (pl.home) quick.push({ ...pl.home, sub: '屋企' });
+  if (pl.work) quick.push({ ...pl.work, sub: '公司' });
+  const items = [...quick, ...recent().filter((r) => !quick.some((q) => q.name === r.name))];
+  if (!items.length) return;
+  closeLists(); const box = $(f.box); box._found = items; box._quick = true; box.hidden = false;
+  box.innerHTML = listHTML(items, '常去同最近搜尋');
 }
-$('dest').addEventListener('focus', showRecent);
-let showingRecent = false;
-$('dest').addEventListener('input', () => { if (!$('dest').value.trim()) showRecent(); else if (showingRecent) { $('results').hidden = true; showingRecent = false; } });
-document.addEventListener('click', (ev) => { if (!ev.target.closest('.top')) $('results').hidden = true; });
+for (const [key, f] of Object.entries(FIELDS)) {
+  $(f.form).onsubmit = async (ev) => {
+    ev.preventDefault();
+    const q = $(f.input).value.trim(); if (!q || !D) return;
+    closeLists(); const box = $(f.box); box._quick = false; box.hidden = false; box.innerHTML = `<button type="button" disabled>搜尋中…</button>`;
+    const [g, l] = await Promise.all([geoSearch(q), Promise.resolve(localSearch(q))]);
+    const found = [...l.filter((x) => x.sub === '港鐵站'), ...g, ...l.filter((x) => x.sub !== '港鐵站')].slice(0, 10);
+    box._found = found;
+    const note = geoOk ? '' : `<button type="button" disabled><span class="sub">地址搜尋服務暫時連唔到，只搜尋咗車站名</span></button>`;
+    box.innerHTML = (found.length ? listHTML(found) : `<button type="button" disabled>搵唔到「${esc(q)}」，試下輸入地區或者車站名</button>`) + note;
+  };
+  $(f.box).onclick = (ev) => {
+    const b = ev.target.closest('button[data-i]'); if (!b) return;
+    f.pick($(f.box)._found[+b.dataset.i]);
+  };
+  $(f.input).addEventListener('focus', () => showQuick(key));
+  $(f.input).addEventListener('input', () => { if (!$(f.input).value.trim()) showQuick(key); else if ($(f.box)._quick) $(f.box).hidden = true; });
+}
+document.addEventListener('click', (ev) => { if (!ev.target.closest('.top')) closeLists(); });
 function setDest(x) {
-  addRecent(x);
-  dest = x; picked = null; $('dest').value = x.name; $('results').hidden = true; $('clearDest').hidden = false;
+  if (!x.me) addRecent(x);
+  dest = x; picked = null; $('dest').value = x.name; closeLists(); $('clearDest').hidden = false;
   cands = []; markChips(); render(); refresh();
 }
 $('clearDest').onclick = () => { dest = null; picked = null; autoTarget = null; cands = []; $('dest').value = ''; $('clearDest').hidden = true; markChips(); render(); };
+// 自訂起點：手機定位唔會蓋過佢
+function setFrom(x) {
+  addRecent(x);
+  manualOrigin = { name: x.name, sub: x.sub || '', lat: x.lat, lng: x.lng };
+  origin = { lat: x.lat, lng: x.lng };
+  $('from').value = x.name; closeLists(); $('useMe').hidden = false;
+  picked = null; cands = []; nearRows = []; cache.clear(); render(); refresh();
+}
+function useMyLocation() {
+  manualOrigin = null; $('from').value = ''; $('useMe').hidden = true; closeLists();
+  picked = null; cands = []; nearRows = [];
+  if (here) { origin = { lat: here.lat, lng: here.lng }; cache.clear(); render(); refresh(); }
+  else { origin = null; $('status').textContent = '定位中…'; locate(true); }
+}
+$('useMe').onclick = useMyLocation;
+$('swapBtn').onclick = () => {
+  if (!dest) { $('status').textContent = '先揀「去邊度？」，先可以對調起點同終點'; return; }
+  const oldFrom = manualOrigin || (here ? { name: '我嘅位置', sub: '', lat: here.lat, lng: here.lng, me: true } : null);
+  const oldDest = dest;
+  if (!oldFrom) { $('status').textContent = '未有起點：等定位完成，或者喺「由邊度？」揀一個地點'; return; }
+  if (oldDest.me) useMyLocation(); else setFrom(oldDest);
+  setDest(oldFrom);
+};
 
 /* ---------- 常去地點（只存喺呢部手機） ---------- */
 const places = () => { try { return JSON.parse(localStorage.getItem('places') || '{}'); } catch { return {}; } };

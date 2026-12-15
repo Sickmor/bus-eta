@@ -17,7 +17,16 @@
 <body>
 <div class="app">
   <header class="top">
-    <label for="dest" class="muted">去邊度？</label>
+    <label for="from" class="muted">由邊度？</label>
+    <form id="fromForm" class="row" autocomplete="off">
+      <input id="from" type="search" placeholder="📍 我嘅位置（撳入去可以改）" enterkeyhint="search">
+      <button type="button" id="useMe" class="chip" hidden>用返我嘅位置</button>
+    </form>
+    <div id="fromResults" class="results" hidden></div>
+    <div class="row between">
+      <label for="dest" class="muted">去邊度？</label>
+      <button type="button" id="swapBtn" class="chip sm" aria-label="對調起點同終點">⇅ 對調</button>
+    </div>
     <form id="searchForm" class="row" autocomplete="off">
       <input id="dest" type="search" placeholder="輸入地點，例如 觀塘 apm" enterkeyhint="search">
       <button type="button" id="locBtn" class="iconbtn" aria-label="重新定位">

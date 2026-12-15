@@ -66,3 +66,10 @@ button.card.sel{border-color:#BA7517}
 .chip.sm{height:34px;padding:0 12px;font-size:13px}
 .save{margin-top:12px}.save .hint{width:100%;font-size:12px}
 .more{width:100%;min-height:44px;border-radius:14px;border:1px dashed #3A3E42;background:transparent;color:#B4B2A9;font-size:14px;font-family:inherit;cursor:pointer}
+.between{justify-content:space-between}
+#useMe{flex:none;height:52px;border-radius:14px;color:#FAC775}
+#from::placeholder{color:#B4B2A9}
+.dir{font-size:14px;font-weight:500;color:#B4B2A9}
+.alight{font-size:16px;margin-top:6px}.alight b{color:#FAC775}
+.steps b:not(.x){font-weight:700}
+.steps li>div b{color:#FAC775}

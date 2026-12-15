@@ -1,6 +1,6 @@
 // 網頁本身（html、js、css）每次都先攞最新版本，冇網絡先用手機入面嘅版本；
 // 車站資料、地圖程式、圖示先用手機入面嘅版本，同時喺背景更新。到站時間永遠直接攞最新。
-const C = 'kuai-v11';
+const C = 'kuai-v12';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'data.json', 'manifest.webmanifest', 'icon-192.png', 'lib/leaflet.js', 'lib/leaflet.css'];
 const FRESH = /\/(index\.html|app\.js|style\.css|manifest\.webmanifest)?$|\.(html|js|css)$/;
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(C).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
