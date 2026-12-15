@@ -250,7 +250,7 @@ function setOrigin(pos) {
   if (!origin || dist(origin.lat, origin.lng, here.lat, here.lng) > 60) { origin = { ...here }; cache.clear(); refresh(); }
 }
 function geoErr(e) {
-  $('status').textContent = e.code === 1 ? '冇定位權限：請喺瀏覽器設定允許「位置」，再撳右上角定位掣' : '暫時攞唔到位置，請撳定位掣再試';
+  $('status').textContent = e.code === 1 ? '冇定位權限：iPhone 請去「設定 > 私隱與安全性 > 定位服務 > Safari 網站」揀「使用 App 期間」，再撳右上角定位掣' : '暫時攞唔到位置，請撳定位掣再試';
   $('near').innerHTML = `<div class="empty">需要位置先可以搵附近車站</div>`;
 }
 function locate(force) {
@@ -272,23 +272,33 @@ function hk80(N, E) {
   const lng = lng0 + dE / (Math.cos(p) * nu) - (dE ** 3 / (6 * nu ** 3)) * (psi + 2 * t * t) / Math.cos(p);
   return { lat: lat / r - 5.5 / 3600, lng: lng / r + 8.8 / 3600 };
 }
+// 「天水圍地鐵站」、「MTR 天水圍」、「天水圍 站」都要搵到「天水圍站」
 function localSearch(q) {
-  const k = q.replace(/\s+/g, '').toLowerCase(); if (!k) return [];
+  const norm = (t) => t.replace(/\s+/g, '').toLowerCase().replace(/[（(]/g, '(').replace(/[）)]/g, ')');
+  let k = norm(q).replace(/地鐵|港鐵|鐵路|mtr|輕鐵/g, '');
+  if (!k) return [];
+  const keys = [k]; if (k.endsWith('站') && k.length > 1) keys.push(k.slice(0, -1));
+  q.trim().split(/\s+/).map(norm).filter((t) => t.length > 1).sort((a, b) => b.length - a.length).forEach((t) => keys.push(t));
   const g = new Map();
-  D.stops.forEach((s) => {
-    const n = s[2].replace(/\s+/g, '').toLowerCase();
-    if (!n.includes(k)) return;
-    const key = s[3] === 'MTR' ? 'M' + s[2] : s[2];
-    if (!g.has(key)) g.set(key, { name: s[2], la: 0, lo: 0, n: 0, mtr: s[3] === 'MTR' });
-    const x = g.get(key); x.la += s[0]; x.lo += s[1]; x.n++;
-  });
-  return [...g.values()].sort((a, b) => (b.mtr - a.mtr) || (a.name.length - b.name.length)).slice(0, 6)
+  for (const kk of keys) {
+    D.stops.forEach((s) => {
+      const n = norm(s[2]);
+      if (!n.includes(kk)) return;
+      const key = s[3] === 'MTR' ? 'M' + s[2] : s[2];
+      if (!g.has(key)) g.set(key, { name: s[2], la: 0, lo: 0, n: 0, mtr: s[3] === 'MTR', exact: n === kk || n === kk + '站' });
+      const x = g.get(key); x.la += s[0]; x.lo += s[1]; x.n++;
+    });
+    if (g.size) break;
+  }
+  return [...g.values()].sort((a, b) => (b.exact - a.exact) || (b.mtr - a.mtr) || (a.name.length - b.name.length)).slice(0, 8)
     .map((x) => ({ name: x.name, sub: x.mtr ? '港鐵站' : '車站', lat: x.la / x.n, lng: x.lo / x.n }));
 }
+let geoOk = null;
 async function geoSearch(q) {
-  let j = await fetchJSON(`${API.geo}?q=${encodeURIComponent(q)}`, 5000);
-  if (!Array.isArray(j)) j = await fetchJSON(`${API.geo2}?q=${encodeURIComponent(q)}`, 5000);
-  if (!Array.isArray(j)) return [];
+  let j = await fetchJSON(`${API.geo}?q=${encodeURIComponent(q)}`, 8000);
+  if (!Array.isArray(j)) j = await fetchJSON(`${API.geo2}?q=${encodeURIComponent(q)}`, 8000);
+  geoOk = Array.isArray(j);
+  if (!geoOk) return [];
   return j.slice(0, 6).map((x) => ({ name: x.nameZH || x.addressZH, sub: x.addressZH || x.districtZH || '', ...hk80(x.y, x.x) }))
     .filter((x) => x.name && x.lat > 22 && x.lat < 22.7);
 }
@@ -298,9 +308,10 @@ $('searchForm').onsubmit = async (ev) => {
   const q = $('dest').value.trim(); if (!q || !D) return;
   const box = $('results'); box.hidden = false; box.innerHTML = `<button type="button" disabled>搜尋中…</button>`;
   const [g, l] = await Promise.all([geoSearch(q), Promise.resolve(localSearch(q))]);
-  found = [...g, ...l];
-  box.innerHTML = found.length ? found.map((x, i) => `<button type="button" data-i="${i}">${esc(x.name)}<span class="sub">${esc(x.sub)}</span></button>`).join('')
-    : `<button type="button" disabled>搵唔到「${esc(q)}」，試下輸入地區或者車站名</button>`;
+  found = [...l.filter((x) => x.sub === '港鐵站'), ...g, ...l.filter((x) => x.sub !== '港鐵站')].slice(0, 10);
+  const note = geoOk ? '' : `<button type="button" disabled><span class="sub">地址搜尋服務暫時連唔到，只搜尋咗車站名</span></button>`;
+  box.innerHTML = (found.length ? found.map((x, i) => `<button type="button" data-i="${i}">${esc(x.name)}<span class="sub">${esc(x.sub)}</span></button>`).join('')
+    : `<button type="button" disabled>搵唔到「${esc(q)}」，試下輸入地區或者車站名</button>`) + note;
 };
 $('results').onclick = (ev) => {
   const b = ev.target.closest('button[data-i]'); if (!b) return;
