@@ -303,7 +303,8 @@ async function geoSearch(q) {
   if (!Array.isArray(j)) j = await fetchJSON(`${API.geo2}?q=${encodeURIComponent(q)}`, 8000);
   geoOk = Array.isArray(j);
   if (!geoOk) return [];
-  return j.slice(0, 6).map((x) => ({ name: x.nameZH || x.addressZH, sub: x.addressZH || x.districtZH || '', ...hk80(x.y, x.x) }))
+  const noCode = (t) => (t || '').replace(/\s*[（(](?=[A-Za-z0-9-]*\d)[A-Za-z0-9-]{5,}[)）]\s*$/, '').trim();
+  return j.slice(0, 6).map((x) => ({ name: noCode(x.nameZH) || x.addressZH, sub: x.addressZH || x.districtZH || '', ...hk80(x.y, x.x) }))
     .filter((x) => x.name && x.lat > 22 && x.lat < 22.7);
 }
 let found = [];
