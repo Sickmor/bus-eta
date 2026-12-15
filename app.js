@@ -162,6 +162,8 @@ async function refreshNear() {
 }
 
 /* ---------- 顯示 ---------- */
+const walkUrl = (st) => `https://www.google.com/maps/dir/?api=1&destination=${st[0]},${st[1]}&travelmode=walking`;
+function setHTML(el, html) { if (el._h !== html) { el._h = html; el.innerHTML = html; } }
 const upcoming = (arr, from) => (arr || []).filter((e) => e.t >= from - 20000).sort((a, b) => a.t - b.t);
 const mins = (ms) => Math.max(0, Math.floor(ms / 60000));
 function etaCell(e, now) {
@@ -179,10 +181,10 @@ function renderNear(now) {
   if (!origin) return;
   const rows = nearRows.map((r) => ({ ...r, nx: upcoming(r.all, now)[0] }))
     .filter((r) => r.nx).sort((a, b) => a.nx.t - b.nx.t).slice(0, 15);
-  if (!rows.length) { box.innerHTML = `<div class="empty">${busy ? '載入中…' : '附近搵唔到車站或者暫時冇班次'}</div>`; return; }
-  box.innerHTML = rows.map((r) => `<div class="card">${routeCell(r.p)}
-    <div class="mid"><div class="a">往 ${esc(r.dest)}</div><div class="b">${esc(r.st[2])} · ${Math.round(r.m)} 米</div></div>
-    ${etaCell(r.nx, now)}</div>`).join('');
+  if (!rows.length) { setHTML(box, `<div class="empty">${busy ? '載入中…' : '附近搵唔到車站或者暫時冇班次'}</div>`); return; }
+  setHTML(box, rows.map((r) => `<a class="card" href="${walkUrl(r.st)}" target="_blank" rel="noopener" aria-label="步行導航去 ${esc(r.st[2])}">${routeCell(r.p)}
+    <div class="mid"><div class="a">往 ${esc(r.dest)}</div><div class="b">${esc(r.st[2])} · ${Math.round(r.m)} 米 · 撳我帶路</div></div>
+    ${etaCell(r.nx, now)}</a>`).join(''));
 }
 function evalCand(c, now) {
   const arrive = now + c.wO * 60000;
@@ -192,36 +194,38 @@ function evalCand(c, now) {
   return { c, e, wait, ride: c.ride, total: c.wO + wait + c.ride + c.wD };
 }
 function renderRoutes(now) {
+  const clearGo = () => setHTML($('goWrap'), '');
   if (!dest) { $('routeSec').hidden = true; return; }
   $('routeSec').hidden = false; $('saveRow').hidden = false;
   const best = $('best'), alts = $('alts');
-  if (!origin) { best.innerHTML = `<div class="empty">等緊定位，定位之後會計路線</div>`; alts.innerHTML = ''; return; }
+  if (!origin) { setHTML(best, `<div class="empty">等緊定位，定位之後會計路線</div>`); setHTML(alts, ''); clearGo(); return; }
   const directWalk = walkMin(dist(origin.lat, origin.lng, dest.lat, dest.lng));
-  if (directWalk < 6) { best.innerHTML = `<div class="empty">${esc(dest.name)} 好近，直接行路大約 ${Math.ceil(directWalk)} 分鐘</div>`; alts.innerHTML = ''; $('altTitle').hidden = true; return; }
-  if (!cands.length) { best.innerHTML = `<div class="empty">${busy ? '計緊路線…' : `搵唔到直達 ${esc(dest.name)} 嘅路線（第一版只計直達，未計轉車）`}</div>`; alts.innerHTML = ''; $('altTitle').hidden = true; return; }
+  if (directWalk < 6) { setHTML(best, `<div class="empty">${esc(dest.name)} 好近，直接行路大約 ${Math.ceil(directWalk)} 分鐘</div>`); setHTML(alts, ''); clearGo(); $('altTitle').hidden = true; return; }
+  if (!cands.length) { setHTML(best, `<div class="empty">${busy ? '計緊路線…' : `搵唔到直達 ${esc(dest.name)} 嘅路線（第一版只計直達，未計轉車）`}</div>`); setHTML(alts, ''); clearGo(); $('altTitle').hidden = true; return; }
   const ev = cands.map((c) => evalCand(c, now)).sort((a, b) => a.total - b.total);
   const ok = ev.filter((x) => x.total < Infinity);
-  if (!ok.length) { best.innerHTML = `<div class="empty">直達路線暫時冇班次資料，請稍後再試</div>`; alts.innerHTML = ''; return; }
+  if (!ok.length) { setHTML(best, `<div class="empty">直達路線暫時冇班次資料，請稍後再試</div>`); setHTML(alts, ''); clearGo(); return; }
   const b = ok[0], p = D.pats[b.c.pi], from = D.stops[p.s[b.c.a]], to = D.stops[p.s[b.c.b]];
   const arr = new Date(now + b.total * 60000);
   const hhmm = arr.toLocaleTimeString('zh-HK', { hour: '2-digit', minute: '2-digit', hour12: false });
   const legs = [['行路', b.c.wO, '去' + from[2].slice(0, 6), '#D3D1C7'], ['等車', b.wait, b.e.live ? '實時' : '時間表', b.e.live ? '#FAC775' : '#888780'],
     ['搭車', b.ride, '估算', '#85B7EB'], ['行路', b.c.wD, '去目的地', '#D3D1C7']];
   const walkNote = directWalk < b.total ? `<div class="muted small">提提你：直接行路大約 ${Math.ceil(directWalk)} 分鐘，可能仲快</div>` : '';
-  best.innerHTML = `<div class="best">
+  setHTML(best, `<div class="best">
     <div class="tag">最快 · 推薦</div>
     <div><h1>${Math.ceil(b.total)}<small> 分鐘</small><span class="arr">約 ${hhmm} 到達</span></h1></div>
     <div><div class="line"><span style="color:${CO[p.co][1]}">${CO[p.co][0]}</span> ${esc(p.r)} 往${esc(p.co === 'MTR' && b.e.dest ? mtrName(b.e.dest) : p.d)}</div>
     <div class="muted small" style="margin-top:4px">${esc(from[2])} 上車 → ${esc(to[2])} 落車 · ${b.c.b - b.c.a} 個站</div></div>
     <div class="bar">${legs.map((l) => `<div style="flex:${Math.max(l[1], 0.3)};background:${l[0] === '等車' ? l[3] : l[0] === '搭車' ? '#85B7EB' : '#5F5E5A'}"></div>`).join('')}</div>
     <div class="legs">${legs.map((l) => `<div><span class="l">${l[0]}</span><span class="n" style="color:${l[3]}">${Math.round(l[1])}<small> 分</small></span><span class="x" style="color:${l[3]}">${esc(l[2])}</span></div>`).join('')}</div>
-    ${walkNote}</div>`;
+    ${walkNote}</div>`);
+  setHTML($('goWrap'), `<a class="go" href="${walkUrl(from)}" target="_blank" rel="noopener">      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l7 19-7-4-7 4z"/></svg>      帶我去 ${esc(from[2])}<span>${Math.round(dist(origin.lat, origin.lng, from[0], from[1]))} 米</span></a>`);
   const rest = ok.slice(1, 4);
   $('altTitle').hidden = !rest.length;
-  alts.innerHTML = rest.map((x) => { const q = D.pats[x.c.pi], f = D.stops[q.s[x.c.a]];
-    return `<div class="card">${routeCell(q)}<div class="mid"><div class="a">${esc(f[2])} 上車</div>
+  setHTML(alts, rest.map((x) => { const q = D.pats[x.c.pi], f = D.stops[q.s[x.c.a]];
+    return `<a class="card" href="${walkUrl(f)}" target="_blank" rel="noopener" aria-label="步行導航去 ${esc(f[2])}">${routeCell(q)}<div class="mid"><div class="a">${esc(f[2])} 上車</div>
     <div class="b"><span class="${x.e.live ? 'live' : 'sched'}">等 ${Math.round(x.wait)} 分 · ${x.e.live ? '實時' : '時間表'}</span> · 行 ${Math.round(x.c.wO + x.c.wD)} 分</div></div>
-    <div class="eta"><b>${Math.ceil(x.total)}<small> 分</small></b></div></div>`; }).join('');
+    <div class="eta"><b>${Math.ceil(x.total)}<small> 分</small></b></div></a>`; }).join(''));
 }
 function renderStatus(now) {
   if (!origin) return;
@@ -251,7 +255,7 @@ function setOrigin(pos) {
 }
 function geoErr(e) {
   $('status').textContent = e.code === 1 ? '冇定位權限：iPhone 請去「設定 > 私隱與安全性 > 定位服務 > Safari 網站」揀「使用 App 期間」，再撳右上角定位掣' : '暫時攞唔到位置，請撳定位掣再試';
-  $('near').innerHTML = `<div class="empty">需要位置先可以搵附近車站</div>`;
+  setHTML($('near'), `<div class="empty">需要位置先可以搵附近車站</div>`);
 }
 function locate(force) {
   if (!navigator.geolocation) return geoErr({ code: 0 });

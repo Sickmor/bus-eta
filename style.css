@@ -42,3 +42,8 @@ input[type=search]:focus{outline:2px solid #BA7517;outline-offset:1px}
 .legend{padding:4px;font-size:13px;color:#B4B2A9;display:flex;flex-wrap:wrap;gap:12px 16px}
 .legend i{font-style:normal}.legend p{margin:4px 0 0;width:100%}
 .live{color:#FAC775}.sched{color:#888780}
+a.card{color:inherit;text-decoration:none;-webkit-tap-highlight-color:rgba(250,199,117,.15)}
+a.card:active{background:#26292D}
+.go{margin-top:10px;display:flex;align-items:center;gap:8px;min-height:52px;padding:0 16px;border-radius:14px;background:#FAC775;color:#111315;font-size:17px;font-weight:700;text-decoration:none}
+.go span{margin-left:auto;font-size:14px;font-weight:500}
+.go:active{background:#EF9F27}
