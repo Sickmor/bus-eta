@@ -7,6 +7,7 @@ const API = {
   nlb: 'https://rt.data.gov.hk/v2/transport/nlb',
   mtr: 'https://rt.data.gov.hk/v1/transport/mtr/getSchedule.php',
   geo: 'https://geodata.gov.hk/gs/api/v1.0.0/locationSearch',
+  geo2: 'https://www.map.gov.hk/gs/api/v1.0.0/locationSearch',
 };
 const CO = { KMB: ['九巴', '#F0997B'], CTB: ['城巴', '#FAC775'], GMB: ['小巴', '#97C459'], NLB: ['嶼巴', '#5DCAA5'], MTR: ['港鐵', '#85B7EB'] };
 const REFRESH_MS = 15000, STALE_MS = 120000;
@@ -285,7 +286,8 @@ function localSearch(q) {
     .map((x) => ({ name: x.name, sub: x.mtr ? '港鐵站' : '車站', lat: x.la / x.n, lng: x.lo / x.n }));
 }
 async function geoSearch(q) {
-  const j = await fetchJSON(`${API.geo}?q=${encodeURIComponent(q)}`, 5000);
+  let j = await fetchJSON(`${API.geo}?q=${encodeURIComponent(q)}`, 5000);
+  if (!Array.isArray(j)) j = await fetchJSON(`${API.geo2}?q=${encodeURIComponent(q)}`, 5000);
   if (!Array.isArray(j)) return [];
   return j.slice(0, 6).map((x) => ({ name: x.nameZH || x.addressZH, sub: x.addressZH || x.districtZH || '', ...hk80(x.y, x.x) }))
     .filter((x) => x.name && x.lat > 22 && x.lat < 22.7);
